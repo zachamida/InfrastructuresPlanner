@@ -20,6 +20,11 @@ class InspectionModel:
                                    rng.uniform(*self.error_std_range, self.n_inspectors)]
         self.inspector = np.nan
         self.y = np.nan * np.zeros(self.network[0].shape + (int(self.network[0].max()),))
+        # latest inspection of every element [bridge, category, element] (kept across campaigns)
+        shape = self.network.shape + (int(self.network.max()),)
+        self.last_value = np.full(shape, np.nan)   # inspection value (transformed scale)
+        self.last_var = np.full(shape, np.nan)     # error variance of the inspection
+        self.last_year = np.full(shape, -1)        # ``current_year`` of the step in which it was made
 
     def inspect(self, rng, b, c, e, true_condition, current_year, new_campaign):
         """Record the inspection of element (b, c, e) in ``self.y[c, e]`` (NaN when not inspected)."""
@@ -27,7 +32,11 @@ class InspectionModel:
             self.inspector = rng.integers(1, self.inspector_std[:, 0].max(), 1)
             self.y = np.nan * np.zeros([self.network.shape[1], int(np.max(self.network[b, :]))])
         if (np.mod(current_year, self.inspection_frq[b]) == 0 and current_year != 0) or current_year == 1:
-            self.y[c, e] = true_condition + rng.normal(0.0, self.inspector_std[self.inspector, 1].item())
+            error_std = self.inspector_std[self.inspector, 1].item()
+            self.y[c, e] = true_condition + rng.normal(0.0, error_std)
+            self.last_value[b, c, e] = self.y[c, e]
+            self.last_var[b, c, e] = error_std ** 2
+            self.last_year[b, c, e] = current_year
         else:
             self.y[c, e] = np.nan
 
