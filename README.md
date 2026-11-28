@@ -19,7 +19,8 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **2.0.0** (current) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bug fixes, network level, visualization; see [CHANGELOG.md](CHANGELOG.md). Results are not comparable with v1. Git tag `v2.0.0`. |
+| **3.0.0** (in development, `dev` branch) | Gymnasium | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. |
+| **2.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
 
 The `release` branch holds the latest release and `dev` the ongoing development.
@@ -37,13 +38,13 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 
 ## Getting Started
 
-Install the latest release:
+Install the latest release (2.0.0, environment IDs `InfraPlanner-*-v2`):
 
 ```bash
 pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.0"
 ```
 
-Or clone the repo and install the package in editable mode:
+Or clone the repo and install the development version (environment IDs `InfraPlanner-*-v3`) in editable mode:
 
 ```bash
 git clone https://github.com/zachamida/InfrastructuresPlanner.git
@@ -51,13 +52,16 @@ cd InfrastructuresPlanner
 pip install -e .            # or: pip install -e ".[torch,test]"
 ```
 
+The examples below follow the development version; with the 2.0.0 release, replace `-v3` by `-v2` in the
+environment IDs.
+
 Create an environment:
 
 ```python
 import gymnasium as gym
 import InfrastructuresPlanner  # registers the environments
 
-env = gym.make("InfraPlanner-Bridge-v2")
+env = gym.make("InfraPlanner-Bridge-v3")
 obs, info = env.reset(seed=0)
 terminated = truncated = False
 while not (terminated or truncated):
@@ -76,10 +80,10 @@ env = InfraPlannerEnv(infra_lvl=0, selected_cat=5, include_budget=True, extended
 
 | ID | Level |
 |----|-------|
-| `InfraPlanner-v2`, `InfraPlanner-Element-v2` | element (`infra_lvl=0`) |
-| `InfraPlanner-Category-v2` | structural category (`infra_lvl=1`) |
-| `InfraPlanner-Bridge-v2` | bridge (`infra_lvl=2`) |
-| `InfraPlanner-Network-v2` | network of bridges (`infra_lvl=3`) |
+| `InfraPlanner-v3`, `InfraPlanner-Element-v3` | element (`infra_lvl=0`) |
+| `InfraPlanner-Category-v3` | structural category (`infra_lvl=1`) |
+| `InfraPlanner-Bridge-v3` | bridge (`infra_lvl=2`) |
+| `InfraPlanner-Network-v3` | network of bridges (`infra_lvl=3`) |
 
 Extra options can be passed through `gym.make(id, **kwargs)`.
 
