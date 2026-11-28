@@ -2,7 +2,7 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
-## [2.0.0]
+## [2.0.0] - 2026-11-28
 
 Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulation bugs, so results are
 **not comparable** with v1. Use `v1.0.0` to reproduce results produced with the original environment.

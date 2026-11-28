@@ -19,13 +19,15 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **2.x** (current) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bug fixes and new options, see [CHANGELOG.md](CHANGELOG.md). Results are not comparable with v1. |
+| **2.0.0** (current) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bug fixes, network level, visualization; see [CHANGELOG.md](CHANGELOG.md). Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
+
+The `release` branch holds the latest release and `dev` the ongoing development.
 
 To reproduce results obtained with the original environment, install v1:
 
 ```bash
-pip install "git+https://github.com/CivML-PolyMtl/InfrastructuresPlanner-gym.git@v1.0.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 ```
 
 ## Prerequisites
@@ -35,11 +37,17 @@ pip install "git+https://github.com/CivML-PolyMtl/InfrastructuresPlanner-gym.git
 
 ## Getting Started
 
-Clone the repo and install the package:
+Install the latest release:
 
 ```bash
-git clone https://github.com/CivML-PolyMtl/InfrastructuresPlanner-gym.git
-cd InfrastructuresPlanner-gym
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.0"
+```
+
+Or clone the repo and install the package in editable mode:
+
+```bash
+git clone https://github.com/zachamida/InfrastructuresPlanner.git
+cd InfrastructuresPlanner
 pip install -e .            # or: pip install -e ".[torch,test]"
 ```
 

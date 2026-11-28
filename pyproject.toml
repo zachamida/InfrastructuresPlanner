@@ -22,7 +22,7 @@ torch = ["torch>=1.13"]
 test = ["pytest>=7"]
 
 [project.urls]
-Homepage = "https://github.com/CivML-PolyMtl/InfrastructuresPlanner-gym"
+Homepage = "https://github.com/zachamida/InfrastructuresPlanner"
 Paper = "https://doi.org/10.1016/j.ress.2023.109214"
 
 [tool.setuptools.dynamic]
