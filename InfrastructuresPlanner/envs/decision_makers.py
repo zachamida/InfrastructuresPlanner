@@ -41,7 +41,7 @@ class decision_maker:
     # ------------------------------------------------------------------ pre-trained agents
     def _load_agents(self):
         import torch
-        from InfrastructuresPlanner.envs.network import policy_net, dueling_policy_net
+        from InfrastructuresPlanner.envs.policy_networks import policy_net, dueling_policy_net
         self._torch = torch
         self.device = torch.device("cpu")
         self.element_nets = []

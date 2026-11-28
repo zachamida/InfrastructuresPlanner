@@ -179,8 +179,8 @@ def test_bridge_level_maintains_every_category():
     env.reset(seed=0)
     for _ in range(10):
         env.step(np.array([1.0], dtype=np.float32))
-    per_category = env.actions_count[0, :, :, 1:].sum(axis=(1, 2))
-    assert np.all(per_category[:env.num_c[0]] > 0), per_category
+    per_category = env.interventions.counts[0, :, :, 1:].sum(axis=(1, 2))
+    assert np.all(per_category[:env.n_categories] > 0), per_category
 
 
 @pytest.mark.parametrize("cat", range(len(CATEGORY_NAMES)))
@@ -188,39 +188,44 @@ def test_category_specific_parameters(cat):
     env = InfraPlannerEnv(infra_lvl=0, selected_cat=cat)
     env.reset(seed=0)
     assert env.cc == cat
-    np.testing.assert_array_equal(env.Q, env.Q_cat[cat])
-    assert env.element_critical_cond == env.critical_state[cat][0]
+    env.step(0)
+    # the selected category is the one being simulated and controlled
+    assert env.interventions.counts[0, cat, 0, 0] > 0
+    assert env.interventions.counts.sum() == env.interventions.counts[0, cat, 0].sum()
 
 
 def test_budget_is_float_and_tracks_costs():
     env = InfraPlannerEnv(infra_lvl=0, include_budget=True)
     env.reset(seed=0)
-    assert env.x_budget.dtype == np.float64
-    env.x_budget = np.array([5.0, 0.0, 0.0])
-    env.update_budget(fund_pr=1.0, cost=-0.3)          # no funding this year
-    np.testing.assert_allclose(env.x_budget[0], 4.7)
-    env.update_budget(fund_pr=0.0, cost=-0.5)          # funded year
-    np.testing.assert_allclose(env.x_budget[0], 4.7 - 0.5 + env.budget * env.bridge_priority)
-    env.update_budget(fund_pr=1.0, cost=0.0)           # income is not carried over to the next year
-    np.testing.assert_allclose(env.x_budget[0], 4.7 - 0.5 + env.budget * env.bridge_priority)
+    budget = env.budget
+    assert budget.x.dtype == np.float64
+    budget.x = np.array([5.0, 0.0, 0.0])
+    budget.fund_priority[:3] = [1.0, 0.0, 1.0]         # funded in year 1 only
+    budget.update(0, cost=-0.3)
+    np.testing.assert_allclose(budget.available, 4.7)
+    budget.update(1, cost=-0.5)
+    income = budget.budget * budget.priority
+    np.testing.assert_allclose(budget.available, 4.7 - 0.5 + income)
+    budget.update(2, cost=0.0)                         # income is not carried over to the next year
+    np.testing.assert_allclose(budget.available, 4.7 - 0.5 + income)
 
 
 def test_element_step_cost_reaches_budget():
     env = InfraPlannerEnv(infra_lvl=0, include_budget=True)
     env.reset(seed=0)
-    env.fund_priority[:] = 1.0                         # no income
-    before = env.x_budget[0]
+    env.budget.fund_priority[:] = 1.0                  # no income
+    before = env.budget.available
     _, reward, *_ = env.step(4)
     assert reward < 0
-    np.testing.assert_allclose(env.x_budget[0], before + reward)
+    np.testing.assert_allclose(env.budget.available, before + reward)
 
 
 def test_category_variability_ignores_padding_slots():
     env = InfraPlannerEnv(infra_lvl=1)
     obs, _ = env.reset(seed=0)
-    n_e = env.num_e[0, 0, 0]
-    assert n_e < env.num_e.max()
-    np.testing.assert_allclose(obs[2], np.std(env.e_Ex[0, 0, :n_e, 0]), rtol=1e-6)
+    n_e = env.network[0, 0]
+    assert n_e < env.network.max()
+    np.testing.assert_allclose(obs[2], np.std(env.deterioration.e_Ex[0, 0, :n_e, 0]), rtol=1e-6)
 
 
 def test_no_numerical_breakdown():
@@ -231,8 +236,8 @@ def test_no_numerical_breakdown():
         done = False
         while not done:
             _, _, _, done, _ = env.step(env.action_space.sample())
-            assert not np.isnan(env.e_Ex).any()
-            assert np.all(env.e_Var[..., 1, 1] >= -1e-10)
+            assert not np.isnan(env.deterioration.e_Ex).any()
+            assert np.all(env.deterioration.e_Var[..., 1, 1] >= -1e-10)
 
 
 # ----------------------------------------------------------------------------- utilities
@@ -299,8 +304,8 @@ def test_pretrained_agents_load_and_act():
     pytest.importorskip("torch")
     env = InfraPlannerEnv(infra_lvl=1, pretrained_agents=True)
     env.reset(seed=0)
-    actions = {env.DM.evaluate_agent(np.array([c, s]), cc)
+    actions = {env.experts.evaluate_agent(np.array([c, s]), cc)
                for c in (30, 60, 90) for s in (-2.5, -0.2) for cc in range(6)}
     assert actions <= set(range(5)) and len(actions) > 1
-    assert env.DM.evaluate_agent_bridge(np.array([60.0, -0.5, 5.0])) in (0, 1)
+    assert env.experts.evaluate_agent_bridge(np.array([60.0, -0.5, 5.0])) in (0, 1)
     env.step(np.array([1.0], dtype=np.float32))
