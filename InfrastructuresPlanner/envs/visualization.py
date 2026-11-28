@@ -20,7 +20,8 @@ with :func:`plot_bridge_health` and :func:`plot_network_health`.
 
 Only the structures simulated at the chosen analysis level are shown: one element at the element level,
 one structural category at the category level, one bridge at the bridge level and every bridge at the
-network level.
+network level. Large networks are trimmed to the worst structures: by default the 10 worst bridges and,
+within a bridge, its 10 worst elements (ranked by their mean condition over the recorded years).
 """
 import json
 import math
@@ -46,6 +47,8 @@ MAINTENANCE = "#9c9c9c"
 HEALTH_COLORS = ("#ec4647", "#efefef", "#257de0")   # diverging: deteriorated <-> functional <-> healthy
 # intervention glyphs: maintenance triangles grow with the intensity, a replacement is a star
 ACTION_MARKERS = {1: ("^", 5.0), 2: ("^", 6.5), 3: ("^", 8.0), 4: ("*", 10.5)}   # (marker, size in points)
+# ranking of the structures, from the worst: condition summarised over the recorded years
+RANKINGS = {"mean": "lowest mean condition", "final": "lowest final condition", "min": "lowest minimum condition"}
 
 
 class HealthHistory:
@@ -176,6 +179,44 @@ class HealthHistory:
             mean_tr = np.nanmean(cat_tr, axis=1)
         return self._to_original(mean_tr, quantity)
 
+    # ------------------------------------------------------------------ ranking (worst first)
+    def _scores(self, series, rank_by):
+        """Summary of ``series`` [year, ...] over the recorded years; lower means worse."""
+        values = series[self.years]
+        if rank_by == "mean":
+            return np.nanmean(values, axis=0)
+        if rank_by == "final":
+            return values[-1]
+        return np.nanmin(values, axis=0)
+
+    @staticmethod
+    def _check_ranking(n, rank_by):
+        if rank_by not in RANKINGS:
+            raise ValueError(f"rank_by must be one of {list(RANKINGS)}, got {rank_by!r}")
+        if n is not None and n < 1:
+            raise ValueError("the number of structures to show must be at least 1 (or None for all)")
+
+    def worst_bridges(self, n=10, rank_by="mean"):
+        """Simulated bridges from the worst to the best condition (at most ``n``; all if ``n`` is None).
+        ``rank_by``: 'mean', 'final' or 'min' condition over the recorded years."""
+        self._check_ranking(n, rank_by)
+        kind = "estimate" if self.has_estimates else "true"
+        bridges = self.simulated_bridges()
+        scores = [float(self._scores(self.bridge_mean(b, "condition", kind), rank_by)) for b in bridges]
+        order = [bridges[i] for i in np.argsort(scores, kind="stable")]
+        return order if n is None else order[:n]
+
+    def worst_elements(self, bridge, n=10, rank_by="mean"):
+        """(category, element) pairs of the simulated elements of ``bridge``, from the worst to the best
+        condition (at most ``n``; all if ``n`` is None)."""
+        self._check_ranking(n, rank_by)
+        kind = "estimate" if self.has_estimates else "true"
+        pairs = [(int(c), int(e)) for c, e in np.argwhere(self.simulated[bridge])]
+        condition = self.condition(kind)[:, bridge]
+        scores = [float(self._scores(condition[:, c, e], rank_by)) for c, e in pairs]
+        order = [pairs[i] for i in np.argsort(scores, kind="stable")]
+        return order if n is None else order[:n]
+
     def _to_original(self, state_tr, quantity):
         if quantity == "condition":
             return self.ST.transformed_to_original(state_tr[..., 0])
@@ -215,7 +256,10 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
         env: an ``InfraPlannerEnv`` (possibly wrapped, e.g. by ``gymnasium.make``).
         save_dir: if given, the figures of every recorded episode are saved there when it ends.
         episode_trigger: ``f(episode_id) -> bool`` selecting the episodes to record (default: all).
-        bridges: bridges whose figures are saved (default: every simulated bridge).
+        bridges: bridges whose figures are saved (default: the ``max_bridges`` worst simulated bridges).
+        max_bridges: number of worst bridges shown in the saved figures / network overview (None: all).
+        max_elements: number of worst elements shown per bridge (None: all).
+        rank_by: ranking of the worst structures: 'mean', 'final' or 'min' condition over the episode.
         name_prefix: prefix of the saved files.
         overview: also save the network overview when more than one bridge is simulated.
         dpi: resolution of the saved figures.
@@ -223,17 +267,24 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
         enabled: switch the recording on/off (can be changed at any time).
     """
 
-    def __init__(self, env, save_dir=None, episode_trigger=None, bridges=None, name_prefix="bridge-health",
-                 overview=True, dpi=150, plot_kwargs=None, enabled=True):
+    def __init__(self, env, save_dir=None, episode_trigger=None, bridges=None, max_bridges=10, max_elements=10,
+                 rank_by="mean", name_prefix="bridge-health", overview=True, dpi=150, plot_kwargs=None,
+                 enabled=True):
         gym.utils.RecordConstructorArgs.__init__(self, save_dir=save_dir, episode_trigger=episode_trigger,
-                                                 bridges=bridges, name_prefix=name_prefix, overview=overview,
+                                                 bridges=bridges, max_bridges=max_bridges, max_elements=max_elements,
+                                                 rank_by=rank_by, name_prefix=name_prefix, overview=overview,
                                                  dpi=dpi, plot_kwargs=plot_kwargs, enabled=enabled)
         gym.Wrapper.__init__(self, env)
         if not isinstance(env.unwrapped, InfraPlannerEnv):
             raise TypeError("RecordBridgeHealth wraps an InfraPlannerEnv")
         self.save_dir = save_dir
         self.episode_trigger = episode_trigger
+        HealthHistory._check_ranking(max_bridges, rank_by)
+        HealthHistory._check_ranking(max_elements, rank_by)
         self.bridges = bridges
+        self.max_bridges = max_bridges
+        self.max_elements = max_elements
+        self.rank_by = rank_by
         self.name_prefix = name_prefix
         self.overview = overview
         self.dpi = dpi
@@ -274,10 +325,13 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
 
     def plot(self, bridge=0, **kwargs):
         """Dashboard of ``bridge`` for the latest recorded episode (see :func:`plot_bridge_health`)."""
+        kwargs = {"max_elements": self.max_elements, "rank_by": self.rank_by, **kwargs}
         return plot_bridge_health(self._require_history(), bridge, **kwargs)
 
     def plot_network(self, **kwargs):
-        """Overview of every simulated bridge for the latest recorded episode (see :func:`plot_network_health`)."""
+        """Overview of the worst bridges for the latest recorded episode (see :func:`plot_network_health`)."""
+        kwargs = {"max_bridges": self.max_bridges, "max_elements": self.max_elements, "rank_by": self.rank_by,
+                  **kwargs}
         return plot_network_health(self._require_history(), **kwargs)
 
     def save_figures(self, directory=None):
@@ -286,15 +340,15 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
         directory = directory or self.save_dir or "."
         os.makedirs(directory, exist_ok=True)
         stem = os.path.join(directory, f"{self.name_prefix}-episode-{self.episode_id}")
-        bridges = self.bridges if self.bridges is not None else history.simulated_bridges()
+        bridges = self.bridges if self.bridges is not None else history.worst_bridges(self.max_bridges, self.rank_by)
         paths = []
         for b in bridges:
-            fig = plot_bridge_health(history, b, **self.plot_kwargs)
+            fig = self.plot(b, **self.plot_kwargs)
             paths.append(f"{stem}-bridge-{b + 1}.png")
             fig.savefig(paths[-1], dpi=self.dpi)
         if self.overview and len(history.simulated_bridges()) > 1:
             paths.append(f"{stem}-network.png")
-            plot_network_health(history).savefig(paths[-1], dpi=self.dpi)
+            self.plot_network().savefig(paths[-1], dpi=self.dpi)
         self.saved_files = paths
         return paths
 
@@ -359,18 +413,22 @@ def _end_labels(ax, x, items, min_gap):
 
 
 def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, show_uncertainty=True,
-                       show_inspections=True, show_interventions=True, fig=None):
+                       show_inspections=True, show_interventions=True, max_elements=10, rank_by="mean", fig=None):
     """Dashboard of the health of the structural elements of ``bridge`` over the recorded years.
 
     Top: the bridge (mean of its structural categories) against its categories, with the shutdown
     threshold. Middle: interventions per year. Bottom: one panel per structural category with, for each
     element, the estimated condition and its 95% interval, the true condition, the inspections and the
-    interventions (triangles: maintenance, larger = more intense; star: replacement).
+    interventions (triangles: maintenance, larger = more intense; star: replacement). Only the
+    ``max_elements`` worst elements of the bridge get a panel line; the top panel always covers the whole
+    bridge.
 
     Args:
         history: a :class:`HealthHistory` (e.g. ``RecordBridgeHealth.history``).
         bridge: bridge index (0-based).
         quantity: 'condition' or 'speed' (deterioration speed).
+        max_elements: number of worst elements shown (None: all).
+        rank_by: ranking of the worst elements: 'mean', 'final' or 'min' condition over the recorded years.
         fig: an existing matplotlib Figure to draw into (cleared); a new one is created by default.
     Returns:
         the matplotlib Figure.
@@ -387,10 +445,15 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     if not 0 <= bridge < history.network.shape[0]:
         raise ValueError(f"bridge must be in [0, {history.network.shape[0] - 1}]")
     simulated = history.simulated[bridge]
-    categories = [c for c in range(simulated.shape[0]) if simulated[c].any()]
-    if not categories:
+    sim_categories = [c for c in range(simulated.shape[0]) if simulated[c].any()]
+    if not sim_categories:
         raise ValueError(f"Bridge {bridge} is not simulated at the {history.meta['level']} level; "
                          f"simulated bridges: {history.simulated_bridges()}")
+    selected = history.worst_elements(bridge, max_elements, rank_by)
+    shown = np.zeros_like(simulated)
+    for c, e in selected:
+        shown[c, e] = True
+    categories = [c for c in sim_categories if shown[c].any()]      # categories with a panel
     meta, names = history.meta, history.meta["category_names"]
     has_est = history.has_estimates
     getter = history.condition if quantity == "condition" else history.speed
@@ -411,22 +474,23 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     span = years[-1] - years[0]
     x_max = years[-1] + max(3.0, 0.07 * span)          # room for the direct labels
     ylabel = "Condition" if quantity == "condition" else "Speed (points / year)"
-    sim_mask = simulated[None]
-    shown = [np.where(sim_mask, main[years], np.nan)] + ([np.where(sim_mask, true[years], np.nan)] if true is not None else [])
+    in_panels = [np.where(shown[None], main[years], np.nan)]
+    if true is not None:
+        in_panels.append(np.where(shown[None], true[years], np.nan))
     if quantity == "condition":
         criticals = [float(history.ST.transformed_to_original(meta["critical_state"][c][0])) for c in categories]
         bounds = (meta["min_condition"] - 1, meta["max_condition"] + 1)
-        y_range = _value_range(shown, criticals + [meta["max_condition"]], clip=bounds)
+        y_range = _value_range(in_panels, criticals + [meta["max_condition"]], clip=bounds)
     else:
-        y_range = _value_range(shown, [0.0], clip=(-np.inf, 0.3))
+        y_range = _value_range(in_panels, [0.0], clip=(-np.inf, 0.3))
 
     # ---------------------------------------------------------------- bridge vs categories
     _style_axes(ax_bridge)
     kind = "estimate" if has_est else "true"
     cat = history.category_mean(bridge, quantity, kind)
-    several = len(categories) > 1
+    several = len(sim_categories) > 1
     if several:
-        for c in categories:
+        for c in sim_categories:
             ax_bridge.plot(years, cat[years, c], color=CONTEXT, linewidth=1.0, solid_capstyle="round")
     bridge_line = history.bridge_mean(bridge, quantity, kind)
     if true is not None:
@@ -435,14 +499,17 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     ax_bridge.plot(years, bridge_line[years], color=INK, linewidth=2.0, solid_capstyle="round")
     threshold = meta["shutdown_cond"] if quantity == "condition" else meta["shutdown_speed"]
     bridge_extra = [threshold, meta["max_condition"]] if quantity == "condition" else [threshold, 0.0]
-    ax_bridge.set_ylim(*_value_range([cat[years][:, categories], bridge_line[years]], bridge_extra,
+    ax_bridge.set_ylim(*_value_range([cat[years][:, sim_categories], bridge_line[years]], bridge_extra,
                                      clip=(-np.inf, meta["max_condition"] + 1) if quantity == "condition" else (-np.inf, 0.3)))
     ax_bridge.set_xlim(years[0] - 0.5, x_max)
     _threshold(ax_bridge, threshold, f"shutdown ({threshold:g})", years[0] - 0.5)
     ax_bridge.set_ylabel(ylabel, fontsize=8.5, color=INK_SECONDARY)
-    ax_bridge.set_title("Bridge and its structural categories" if several else
-                        f"Bridge (only {names[categories[0]]} is simulated at the {meta['level']} level)",
-                        loc="left", fontsize=9.5, color=INK)
+    title = ("Bridge and its structural categories" if several else
+             f"Bridge (only {names[sim_categories[0]]} is simulated at the {meta['level']} level)")
+    n_simulated = int(simulated.sum())
+    if len(selected) < n_simulated:
+        title += f"  ·  panels below: the {len(selected)} worst of {n_simulated} elements ({RANKINGS[rank_by]})"
+    ax_bridge.set_title(title, loc="left", fontsize=9.5, color=INK)
     plt_setp_hidden(ax_bridge.get_xticklabels())
 
     # ---------------------------------------------------------------- interventions per year
@@ -467,24 +534,24 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
 
     # ---------------------------------------------------------------- one panel per structural category
     first = None
-    max_elements = 0
+    capacity = 2 * len(ELEMENT_COLORS)      # hue x line style (solid, dashed)
     for i, c in enumerate(categories):
         row, col = divmod(i, ncols)
         ax = fig.add_subplot(gs[2 + row, col], sharex=ax_bridge, sharey=first)
         first = first or ax
         _style_axes(ax)
-        elements = [e for e in range(history.network[bridge, c]) if simulated[c, e]]
-        many = len(elements) > len(ELEMENT_COLORS)      # too many to tell apart by colour
-        max_elements = max(max_elements, 0 if many else len(elements))
+        elements = [e for e in range(history.network[bridge, c]) if shown[c, e]]
+        many = len(elements) > capacity      # too many to tell apart: neutral lines without labels
         labels = []
         for k, e in enumerate(elements):
-            color = INK_SECONDARY if many else ELEMENT_COLORS[k]
+            color = INK_SECONDARY if many else ELEMENT_COLORS[k % len(ELEMENT_COLORS)]
+            style = "-" if (many or k < len(ELEMENT_COLORS)) else (0, (5, 2))
             y = main[years, c, e]
             if lower is not None:
                 ax.fill_between(years, lower[years, c, e], upper[years, c, e], color=color, alpha=0.12, linewidth=0)
             if true is not None:
                 ax.plot(years, true[years, c, e], color=color, linewidth=1.0, linestyle=(0, (1, 1.6)))
-            ax.plot(years, y, color=color, linewidth=1.5, solid_capstyle="round", zorder=3)
+            ax.plot(years, y, color=color, linewidth=1.5, linestyle=style, solid_capstyle="round", zorder=3)
             if inspected is not None:
                 ax.plot(years, inspected[years, c, e], linestyle="", marker="o", markersize=4.2, color=color,
                         markeredgecolor="white", markeredgewidth=0.8, zorder=4)
@@ -501,8 +568,13 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
         ax.set_xlim(years[0] - 0.5, x_max)
         if not many:
             _end_labels(ax, years[-1], labels, min_gap=0.075 * (y_range[1] - y_range[0]))
-        n = history.network[bridge, c]
-        count = f"{n} element{'s' if n > 1 else ''}" if len(elements) == n else f"{len(elements)} of {n} elements simulated"
+        n, n_sim = history.network[bridge, c], int(simulated[c].sum())
+        if len(elements) < n_sim:
+            count = f"{len(elements)} of {n} elements shown"
+        elif n_sim < n:
+            count = f"{n_sim} of {n} elements simulated"
+        else:
+            count = f"{n} element{'s' if n > 1 else ''}"
         ax.set_title(f"{names[c]} · {count}", loc="left", fontsize=9.5, color=INK)
         if col == 0:
             ax.set_ylabel(ylabel, fontsize=8.5, color=INK_SECONDARY)
@@ -518,9 +590,8 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     handles = [Line2D([], [], color=INK, linewidth=2.0, label="bridge (mean of categories)")]
     if several:
         handles.append(Line2D([], [], color=CONTEXT, linewidth=1.0, label="structural category"))
-    handles += [Line2D([], [], color=ELEMENT_COLORS[k], linewidth=1.5, label=f"element {k + 1}")
-                for k in range(max_elements)]
-    handles.append(Line2D([], [], color=key, linewidth=1.5, label="estimated" if has_est else "true"))
+    handles.append(Line2D([], [], color=key, linewidth=1.5,
+                          label="element (E#), estimated" if has_est else "element (E#), true"))
     if lower is not None:
         handles.append(Patch(facecolor=key, alpha=0.12, label="95% interval"))
     if true is not None:
@@ -541,13 +612,18 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     return fig
 
 
-def plot_network_health(history, kind="estimate", show_interventions=True, fig=None):
-    """Heatmap of the condition of every simulated element (rows, grouped by bridge and structural category)
-    over the recorded years. Colour: red (deteriorated) - gray (functional condition) - blue (healthy).
+def plot_network_health(history, kind="estimate", show_interventions=True, max_bridges=10, max_elements=10,
+                        rank_by="mean", fig=None):
+    """Heatmap of the condition of the simulated elements (rows) over the recorded years. Rows are grouped
+    by bridge (the worst bridge at the top) and by structural category. Colour: red (deteriorated) - gray
+    (functional condition) - blue (healthy).
 
     Args:
         history: a :class:`HealthHistory`.
         kind: 'estimate' or 'true'.
+        max_bridges: number of worst bridges shown (None: all).
+        max_elements: number of worst elements shown per bridge (None: all).
+        rank_by: ranking of the worst structures: 'mean', 'final' or 'min' condition over the recorded years.
         fig: an existing matplotlib Figure to draw into (cleared); a new one is created by default.
     Returns:
         the matplotlib Figure.
@@ -562,11 +638,16 @@ def plot_network_health(history, kind="estimate", show_interventions=True, fig=N
         kind = "true"
     meta, names = history.meta, history.meta["category_names"]
     simulated = history.simulated
-    rows = [tuple(idx) for idx in np.argwhere(simulated)]           # (bridge, category, element), sorted
+    bridges = history.worst_bridges(max_bridges, rank_by)              # worst first
+    rows, trimmed = [], False                                          # (bridge, category, element)
+    for b in bridges:
+        selected = history.worst_elements(b, max_elements, rank_by)
+        trimmed |= len(selected) < simulated[b].sum()
+        rows += sorted((b, c, e) for c, e in selected)
     condition = history.condition(kind)[years]
     data = np.array([condition[:, b, c, e] for b, c, e in rows])
     action = np.array([history.action[years, b, c, e] for b, c, e in rows])
-    bridges = sorted({r[0] for r in rows})
+    n_simulated = len(history.simulated_bridges())
 
     fig = _new_figure(fig, (12.5, 1.5 + 0.17 * len(rows) + 0.25 * len(bridges)))
     ax = fig.add_subplot()
@@ -597,15 +678,22 @@ def plot_network_health(history, kind="estimate", show_interventions=True, fig=N
                         markeredgecolor="white", markeredgewidth=0.5)
             handles.append(Line2D([], [], linestyle="", marker=marker, markersize=size * 0.9, color=INK,
                                   markeredgecolor="white", label=ACTION_NAMES[a]))
-        fig.legend(handles=handles, loc="outside upper right", ncols=4, frameon=False, fontsize=7.5,
+        fig.legend(handles=handles, loc="outside lower center", ncols=4, frameon=False, fontsize=7.5,
                    labelcolor=INK_SECONDARY)
     ticks = sorted({meta["min_condition"], meta["shutdown_cond"], meta["functional_cond"], meta["max_condition"]})
     cbar = fig.colorbar(mesh, ax=ax, ticks=ticks, fraction=0.025, pad=0.01)
     cbar.set_label(f"Condition ({kind})", fontsize=8.5, color=INK_SECONDARY)
     cbar.ax.tick_params(labelsize=7.5, colors=INK_SECONDARY, length=2)
     cbar.outline.set_visible(False)
-    fig.suptitle(f"Element condition over {len(years)} years · {len(bridges)} bridge{'s' if len(bridges) > 1 else ''} "
-                 f"({meta['level']} level)", x=0.01, ha="left", fontsize=12, color=INK, fontweight="semibold")
+    shown = (f"{len(bridges)} worst of {n_simulated} bridges" if len(bridges) < n_simulated else
+             f"{len(bridges)} bridge{'s' if len(bridges) > 1 else ''}")
+    fig.suptitle(f"Element condition over {len(years)} years · {shown} ({meta['level']} level)",
+                 x=0.01, ha="left", fontsize=12, color=INK, fontweight="semibold")
+    if len(bridges) < n_simulated or trimmed:
+        note = [f"ranked by {RANKINGS[rank_by]}; worst bridge at the top"]
+        if trimmed:
+            note.append(f"up to the {max_elements} worst elements per bridge")
+        ax.set_title(" · ".join(note), loc="left", fontsize=8, color=INK_SECONDARY)
     return fig
 
 

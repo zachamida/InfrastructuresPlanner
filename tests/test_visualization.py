@@ -151,10 +151,13 @@ def test_category_and_bridge_means(bridge_run):
 
 @pytest.mark.parametrize("quantity", ["condition", "speed"])
 def test_plot_bridge_health(network_run, quantity):
+    history = network_run.history
     for b in (0, 1):
-        fig = plot_bridge_health(network_run.history, b, quantity=quantity)
+        fig = plot_bridge_health(history, b, quantity=quantity)
         assert isinstance(fig, Figure)
-        assert len(fig.axes) == 2 + 6          # bridge, interventions, one panel per category
+        panels = {c for c, _ in history.worst_elements(b)}      # categories holding the 10 worst elements
+        assert len(fig.axes) == 2 + len(panels)                   # bridge, interventions, category panels
+    assert len(plot_bridge_health(history, 0, max_elements=None).axes) == 2 + 6
 
 
 def test_plot_options_and_existing_figure(bridge_run):
@@ -196,3 +199,67 @@ def test_save_figures_at_episode_end(tmp_path):
     assert env.saved_files == [str(tmp_path / n) for n in ["run-episode-0-bridge-1.png",
                                                            "run-episode-0-bridge-2.png",
                                                            "run-episode-0-network.png"]]
+
+
+# ----------------------------------------------------------------------------- worst structures
+
+TWELVE_BRIDGES = InfraParameters(network=np.vstack([np.random.default_rng(1).integers(1, 5, size=(11, 6)),
+                                                    [5, 3, 4, 2, 4, 2]]))
+
+
+@pytest.fixture(scope="module")
+def large_network_run():
+    return run_episode(RecordBridgeHealth(InfraPlannerEnv(infra_lvl=3, params=TWELVE_BRIDGES, total_years=8)))
+
+
+def _mean_condition(history, series):
+    return np.nanmean(series[history.years], axis=0)
+
+
+def test_worst_bridges_ranking(large_network_run):
+    history = large_network_run.history
+    worst = history.worst_bridges()
+    assert len(worst) == 10
+    scores = [_mean_condition(history, history.bridge_mean(b)) for b in range(12)]
+    assert worst == list(np.argsort(scores, kind="stable")[:10])
+    assert sorted(history.worst_bridges(None)) == list(range(12))
+    assert history.worst_bridges(3, rank_by="final") == list(
+        np.argsort([history.bridge_mean(b)[history.years[-1]] for b in range(12)], kind="stable")[:3])
+    with pytest.raises(ValueError):
+        history.worst_bridges(rank_by="median")
+    with pytest.raises(ValueError):
+        history.worst_bridges(0)
+
+
+def test_worst_elements_ranking(large_network_run):
+    history = large_network_run.history
+    worst = history.worst_elements(11)                      # bridge 12 has 20 elements
+    assert len(worst) == 10
+    condition = history.condition()
+    scores = [_mean_condition(history, condition[:, 11, c, e]) for c, e in worst]
+    assert scores == sorted(scores)
+    others = [(c, e) for c, e in np.argwhere(history.simulated[11]) if (c, e) not in worst]
+    assert max(scores) <= min(_mean_condition(history, condition[:, 11, c, e]) for c, e in others)
+    assert len(history.worst_elements(11, None)) == 20
+
+
+def test_network_heatmap_shows_worst_bridges_and_elements(large_network_run):
+    history = large_network_run.history
+    fig = plot_network_health(history)
+    labels = [t.get_text() for t in fig.axes[0].get_yticklabels()]
+    worst = history.worst_bridges()
+    expected_rows = sum(min(10, history.simulated[b].sum()) for b in worst)
+    assert len(labels) == expected_rows
+    assert labels[0].startswith(f"B{worst[0] + 1} ")                     # worst bridge at the top
+    assert {label.split(" ")[0] for label in labels} == {f"B{b + 1}" for b in worst}
+    all_rows = plot_network_health(history, max_bridges=None, max_elements=None).axes[0].get_yticklabels()
+    assert len(all_rows) == history.simulated.sum()
+
+
+def test_saved_figures_cover_the_worst_bridges(tmp_path):
+    env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=3, params=TWELVE_BRIDGES, total_years=5),
+                             save_dir=str(tmp_path), name_prefix="run")
+    run_episode(env)
+    saved = {p.name for p in tmp_path.iterdir()}
+    expected = {f"run-episode-0-bridge-{b + 1}.png" for b in env.history.worst_bridges()} | {"run-episode-0-network.png"}
+    assert saved == expected and len(saved) == 11

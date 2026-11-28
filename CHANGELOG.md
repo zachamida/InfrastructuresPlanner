@@ -64,6 +64,8 @@ Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulat
 - Pre-trained agents were never loaded when PyTorch was installed (inverted flag), and the environment crashed
   when PyTorch was missing (`filenames_bridge` undefined, unconditional `torch` import).
 - Data and model files were loaded relative to the current working directory.
+- Networks in which a later bridge had more elements in a category than the first bridge crashed at
+  `reset()`, because the inspection buffer was sized from the first bridge.
 - The speed-constraint step (PDF truncation) produced negative variances or `inf`/`nan` when the constraint was
   evaluated far in the tail. It now uses numerically stable truncated-normal moments.
 - `network.py` modified its input tensor in place and created a new device object on every forward pass.
@@ -82,6 +84,9 @@ Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulat
   its categories, interventions per year, one panel per structural category) for the condition or the
   deterioration speed. `plot_network_health` draws a heatmap of every element of every bridge.
   `HealthHistory` can be saved to `.npz`, reloaded, or exported as a table (`to_columns`).
+  Large networks are trimmed to the worst structures: the network views cover the 10 worst bridges and each
+  bridge shows its 10 worst elements, ranked by mean (or final / minimum) condition over the episode
+  (`max_bridges`, `max_elements`, `rank_by`; `HealthHistory.worst_bridges` / `worst_elements`).
 - `InspectionModel` keeps the latest inspection of every element (`last_value`, `last_var`, `last_year`).
 - `InfraParameters` dataclass holding every model parameter, including the network topology, which can be
   customised through `InfraPlannerEnv(params=...)`.

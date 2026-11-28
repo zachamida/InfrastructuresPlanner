@@ -151,6 +151,17 @@ panel per structural category with each element's estimated condition, its 95% i
 condition, the inspections and the interventions. Only the structures simulated at the chosen level are
 shown (one element, one category, one bridge, or every bridge at the network level).
 
+Large networks are trimmed to the worst structures. The network overview (and the dashboards saved at the
+end of an episode) cover the **10 worst bridges**, and each bridge shows its **10 worst elements**. Worst
+means the lowest mean condition over the episode. Change this with `max_bridges`, `max_elements`
+(`None` shows everything) and `rank_by` (`"mean"`, `"final"` or `"min"` condition):
+
+```python
+env = RecordBridgeHealth(env, max_bridges=5, max_elements=8, rank_by="min")
+env.plot(bridge=3, max_elements=None)          # every element of bridge 4
+env.history.worst_bridges()                    # ranking, worst first
+```
+
 During training, record and save the figures of only some episodes:
 
 ```python
