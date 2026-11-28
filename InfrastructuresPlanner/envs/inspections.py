@@ -9,6 +9,7 @@ import numpy as np
 class InspectionModel:
     def __init__(self, network, n_inspectors=223, error_std_range=(1, 6), frequency_range=(3, 4)):
         self.network = network
+        self.n_e_max = int(network.max())   # buffers fit the largest category of any bridge
         self.n_inspectors = n_inspectors
         self.error_std_range = error_std_range
         self.frequency_range = frequency_range
@@ -19,9 +20,9 @@ class InspectionModel:
         self.inspector_std = np.c_[np.arange(0, self.n_inspectors),                 # inspector ID | error std.
                                    rng.uniform(*self.error_std_range, self.n_inspectors)]
         self.inspector = np.nan
-        self.y = np.nan * np.zeros(self.network[0].shape + (int(self.network[0].max()),))
+        self.y = np.full((self.network.shape[1], self.n_e_max), np.nan)
         # latest inspection of every element [bridge, category, element] (kept across campaigns)
-        shape = self.network.shape + (int(self.network.max()),)
+        shape = self.network.shape + (self.n_e_max,)
         self.last_value = np.full(shape, np.nan)   # inspection value (transformed scale)
         self.last_var = np.full(shape, np.nan)     # error variance of the inspection
         self.last_year = np.full(shape, -1)        # ``current_year`` of the step in which it was made
@@ -30,7 +31,7 @@ class InspectionModel:
         """Record the inspection of element (b, c, e) in ``self.y[c, e]`` (NaN when not inspected)."""
         if new_campaign:
             self.inspector = rng.integers(1, self.inspector_std[:, 0].max(), 1)
-            self.y = np.nan * np.zeros([self.network.shape[1], int(np.max(self.network[b, :]))])
+            self.y = np.full((self.network.shape[1], self.n_e_max), np.nan)
         if (np.mod(current_year, self.inspection_frq[b]) == 0 and current_year != 0) or current_year == 1:
             error_std = self.inspector_std[self.inspector, 1].item()
             self.y[c, e] = true_condition + rng.normal(0.0, error_std)

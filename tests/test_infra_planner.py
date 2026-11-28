@@ -429,3 +429,12 @@ def test_custom_parameters_are_used():
     env.reset(seed=0)
     assert env.deterioration.cs.shape[:3] == (1, 6, 1)
     assert 1 <= env.budget.budget <= 2
+
+
+def test_later_bridge_with_larger_categories():
+    # regression: the inspection buffer was sized from the first bridge only
+    params = InfraParameters(network=[[1, 1, 1, 1, 1, 1], [5, 3, 4, 2, 4, 2]])
+    for level in (2, 3):
+        env = InfraPlannerEnv(infra_lvl=level, params=params, total_years=6)
+        observations, rewards, *_ = rollout(env)
+        assert np.all(np.isfinite(rewards))
