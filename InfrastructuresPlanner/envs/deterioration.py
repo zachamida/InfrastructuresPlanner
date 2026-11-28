@@ -189,9 +189,10 @@ class DeteriorationModel:
             var_pred = (np.eye(6) - Kg @ Fm) @ var_pred
         # constrain the deterioration speed to be non-positive (PDF truncation)
         if mu_pred[1] + 2 * np.sqrt(var_pred[1, 1]) > 0:
-            if mu_pred[1] < mu[1] and action > 0:
-                self.SC.d[0] = copy.copy(mu[1])
-            mu_out, var_out = self.SC.state_constraints(mu_pred, var_pred)
+            # after a maintenance action the speed cannot become worse than before it; this bound only
+            # applies to this element and this update (the default bounds are used otherwise)
+            bounds = np.array([mu[1], 0.0]) if (mu_pred[1] < mu[1] and action > 0) else None
+            mu_out, var_out = self.SC.state_constraints(mu_pred, var_pred, bounds)
             if mu_out[1] != -np.inf:
                 mu_pred, var_pred = mu_out, var_out
             else:

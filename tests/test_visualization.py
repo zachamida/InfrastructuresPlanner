@@ -103,7 +103,7 @@ def test_recording_does_not_change_the_simulation():
 
 
 def test_works_with_gymnasium_make():
-    env = run_episode(RecordBridgeHealth(gym.make("InfraPlanner-Network-v2", total_years=5)))
+    env = run_episode(RecordBridgeHealth(gym.make("InfraPlanner-Network-v3", total_years=5)))
     assert env.history.simulated_bridges() == [0, 1]
 
 
