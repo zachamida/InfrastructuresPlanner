@@ -50,7 +50,7 @@ def rollout(env, seed=0, max_steps=None):
 # ----------------------------------------------------------------------------- API / packaging
 
 def test_version():
-    assert InfrastructuresPlanner.__version__ == "3.0.0.dev0"
+    assert InfrastructuresPlanner.__version__ == "3.0.0"
 
 
 @pytest.mark.parametrize("env_id,level", [("InfraPlanner-v3", 0), ("InfraPlanner-Element-v3", 0),

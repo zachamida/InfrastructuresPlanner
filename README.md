@@ -19,13 +19,13 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **3.0.0** (in development, `dev` branch) | Gymnasium | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. |
-| **2.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
+| **3.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
+| **2.0.0** | Gymnasium | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
 
 The `release` branch holds the latest release and `dev` the ongoing development.
 
-To reproduce results obtained with the original environment, install v1:
+To reproduce results obtained with an earlier version, install its tag, e.g. the original environment:
 
 ```bash
 pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
@@ -38,13 +38,13 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 
 ## Getting Started
 
-Install the latest release (2.0.0, environment IDs `InfraPlanner-*-v2`):
+Install the latest release:
 
 ```bash
-pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.0.0"
 ```
 
-Or clone the repo and install the development version (environment IDs `InfraPlanner-*-v3`) in editable mode:
+Or clone the repo and install the package in editable mode:
 
 ```bash
 git clone https://github.com/zachamida/InfrastructuresPlanner.git
@@ -52,8 +52,7 @@ cd InfrastructuresPlanner
 pip install -e .            # or: pip install -e ".[torch,test]"
 ```
 
-The examples below follow the development version; with the 2.0.0 release, replace `-v3` by `-v2` in the
-environment IDs.
+The examples below use the environment IDs of version 3 (`-v3`); with version 2, use `-v2`.
 
 Create an environment:
 

@@ -2,7 +2,7 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
-## [3.0.0] - Unreleased
+## [3.0.0] - 2026-11-28
 
 Version 3 fixes the intervention model and the state estimator. These fixes change the simulated dynamics,
 so results are **not comparable** with 2.0.0. Use `v2.0.0` to reproduce results produced with version 2.
@@ -33,6 +33,7 @@ so results are **not comparable** with 2.0.0. Use `v2.0.0` to reproduce results 
   truncation (the element's previous speed) was stored on a constraint object shared by every element and
   never reset. 41% of the filter updates ran under another element's bound, and 3% of the speed variances
   collapsed to near zero. The bound now applies only to the maintained element, in that update.
+- Figure titles no longer trigger a matplotlib font warning (semibold is not available in the default font).
 
 With the built-in expert at the bridge level (40 episodes), the share of years in which the true speed lies
 inside the estimate's 95% interval rises from 63% to 92%, and from 75% to 86% for the condition.
