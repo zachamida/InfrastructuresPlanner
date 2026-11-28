@@ -1,3 +1,4 @@
+
 <p align="center">
 <img src="/InfrastructuresPlanner/envs/etc/infraplanner_logo.png" height="160">
 
@@ -5,54 +6,210 @@
 Open-Source RL Environment for Planning Interventions on Transportation Infrastructure
 </p>
 
-InfraPlanner is a Python open-source RL environment developed in accordance to the gym environment standards. This environment enables emulating the visual insepctions process, and produces probablistic estimates for the deteriroation condition and speed. The deterioration state in this environment can be obtained at the element-level, the structural category level, and bridge-level.
+InfraPlanner is an open-source Python RL environment that follows the [Gymnasium](https://gymnasium.farama.org/) API. It emulates the visual inspection process and produces probabilistic estimates of the deterioration condition and speed. Decisions can be made at the element level, the structural category level, the bridge level, and the level of a network of bridges.
 
-Paper presnetation: [YouTube](https://youtu.be/4jnUAYb9kkI).
+Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 ## How to cite
 
-*Hierarchical reinforcement learning for transportation infrastructure maintenance planning* <br/>[Hamida, Z.](https://zachamida.github.io) and [Goulet, J.-A.](http://profs.polymtl.ca/jagoulet/Site/Goulet_web_page_MAIN.html)<br/>Reliablity Engineering \& System Safety 
- [[DOI](https://doi.org/10.1016/j.ress.2023.109214)] <!---[[EndNote]()] [[BibTex]()] -->
- 
+*Hierarchical reinforcement learning for transportation infrastructure maintenance planning* <br/>[Hamida, Z.](https://zachamida.github.io) and [Goulet, J.-A.](http://profs.polymtl.ca/jagoulet/Site/Goulet_web_page_MAIN.html)<br/>Reliability Engineering \& System Safety
+ [[DOI](https://doi.org/10.1016/j.ress.2023.109214)]
+
+## Versions
+
+| Version | API | Notes |
+|---------|-----|-------|
+| **2.0.0** (current) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bug fixes, network level, visualization; see [CHANGELOG.md](CHANGELOG.md). Results are not comparable with v1. Git tag `v2.0.0`. |
+| **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
+
+The `release` branch holds the latest release and `dev` the ongoing development.
+
+To reproduce results obtained with the original environment, install v1:
+
+```bash
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
+```
+
 ## Prerequisites
 
-- Python 3.x
-
-- Pytorch: load pre-traind models (Optional).
-
-- Access to GPU computing (Optional)
+- Python >= 3.9
+- PyTorch (optional): only needed to use the pre-trained agents (`pretrained_agents=True`).
 
 ## Getting Started
 
-To get started, open the terminal and clone the repo,
+Install the latest release:
 
-```{.py}
-git clone https://github.com/CivML-PolyMtl/InfrastructuresPlanner-gym.git
+```bash
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.0"
 ```
 
-Access the project folder and install infra_planner package using,
+Or clone the repo and install the package in editable mode:
 
-```{.py}
+```bash
+git clone https://github.com/zachamida/InfrastructuresPlanner.git
 cd InfrastructuresPlanner
-pip install -e .
+pip install -e .            # or: pip install -e ".[torch,test]"
 ```
 
-Create an instance of the environment,
+Create an environment:
 
-```{.py}
-import gym
-import InfrastructuresPlanner
-env = gym.make('InfraPlanner-v0')
-env.reset()
-print(env.cs)
+```python
+import gymnasium as gym
+import InfrastructuresPlanner  # registers the environments
+
+env = gym.make("InfraPlanner-Bridge-v2")
+obs, info = env.reset(seed=0)
+terminated = truncated = False
+while not (terminated or truncated):
+    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+```
+
+Or instantiate the class directly to pass options:
+
+```python
+from InfrastructuresPlanner.envs import InfraPlannerEnv
+
+env = InfraPlannerEnv(infra_lvl=0, selected_cat=5, include_budget=True, extended_obs=True)
+```
+
+### Environment IDs
+
+| ID | Level |
+|----|-------|
+| `InfraPlanner-v2`, `InfraPlanner-Element-v2` | element (`infra_lvl=0`) |
+| `InfraPlanner-Category-v2` | structural category (`infra_lvl=1`) |
+| `InfraPlanner-Bridge-v2` | bridge (`infra_lvl=2`) |
+| `InfraPlanner-Network-v2` | network of bridges (`infra_lvl=3`) |
+
+Extra options can be passed through `gym.make(id, **kwargs)`.
+
+### Options
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `infra_lvl` | `0` | `0` element, `1` structural category, `2` bridge, `3` network of bridges |
+| `fixed_seed` | `False` | every `reset()` without a seed replays the same episode |
+| `discrete_actions` | `False` | binary actions: `0` do nothing, `1` the built-in expert chooses the intervention |
+| `include_budget` | `False` | append `[bridge priority, available budget]` to the observation |
+| `deterministic_model` | `False` | observe the true state instead of the Kalman filter estimate |
+| `selected_cat` | `0` | element-level category: 0 Beams, 1 Front Wall, 2 Slabs, 3 Guardrail, 4 Wing Wall, 5 Pavement |
+| `fixed_start` | `False` | deterministic initial deterioration state |
+| `total_years` | `100` | episode horizon (years) |
+| `extended_obs` | `False` | element level only: append condition std, years since the last intervention, years remaining |
+| `pretrained_agents` | `False` | use the pre-trained element agents inside the hierarchy (requires PyTorch) |
+| `render_mode` | `None` | `"human"` or `"rgb_array"` |
+| `params` | `None` | model parameters (`InfraParameters`), e.g. a custom network topology |
+
+### Spaces
+
+| Level | Observation | Action |
+|-------|-------------|--------|
+| element | `[condition, speed]` | `Discrete(5)`: 0 do nothing, 1-3 maintenance (increasing intensity), 4 replace |
+| category | `[condition, speed, variability]` | `Box(0, 1, (1,))`: target improvement as a fraction of 75 condition points |
+| bridge | `[condition, speed, variability]` | `Box(0, 1, (1,))`: target improvement as a fraction of 75 condition points |
+| network | `[condition, speed, variability, condition_1, speed_1, ..., condition_B, speed_B]` | `Box(0, 1, (1,))`: target average improvement as a fraction of 75 condition points |
+
+Variability is the spread of the conditions of the sub-structures (elements, categories or bridges). A goal set at
+a level is passed down the hierarchy network → bridges → structural categories → elements. Sub-structures are
+visited from the worst to the best condition, and each gets a share of the goal until the goal is met.
+With `discrete_actions=True` every level uses `Discrete(2)`. Rewards are negative costs: intervention costs, plus penalties
+for critical states, repeated interventions and spending with an exhausted budget. Episodes are truncated after
+`total_years` years.
+
+### Custom network
+
+The network topology (number of bridges and number of elements per structural category) and all other model
+parameters are defined in `InfraParameters`:
+
+```python
+from InfrastructuresPlanner.envs import InfraParameters, InfraPlannerEnv
+
+# 3 bridges; columns: Beams, Front Wall, Slabs, Guardrail, Wing Wall, Pavement
+params = InfraParameters(network=[[2, 2, 3, 2, 4, 3],
+                                  [2, 2, 2, 2, 2, 2],
+                                  [1, 1, 1, 1, 1, 1]])
+env = InfraPlannerEnv(infra_lvl=3, params=params)
+```
+
+### Visualizing the health of the bridges
+
+Wrap the environment with `RecordBridgeHealth` to record, every year, the state of every structural element
+(estimated and true condition, uncertainty, inspections and interventions). To switch it off, remove the
+wrapper (or set `env.enabled = False`). Recording is cheap (~20 µs per year for the default network); only
+drawing costs time (~0.5 s per figure), and figures are only drawn on request.
+
+```python
+from InfrastructuresPlanner.envs import InfraPlannerEnv, RecordBridgeHealth
+
+env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=3))
+obs, info = env.reset(seed=0)
+done = False
+while not done:
+    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+    done = terminated or truncated
+
+env.plot(bridge=0).savefig("bridge-1.png", dpi=150)     # dashboard of one bridge
+env.plot(bridge=1, quantity="speed")                    # deterioration speed instead of condition
+env.plot_network().savefig("network.png", dpi=150)      # heatmap of every element of every bridge
+env.history.save("episode.npz")                         # reload with HealthHistory.load(...)
+```
+
+The bridge dashboard shows the bridge against its structural categories, the interventions per year, and one
+panel per structural category with each element's estimated condition, its 95% interval, the true
+condition, the inspections and the interventions. Only the structures simulated at the chosen level are
+shown (one element, one category, one bridge, or every bridge at the network level).
+
+Large networks are trimmed to the worst structures. The network overview (and the dashboards saved at the
+end of an episode) cover the **10 worst bridges**, and each bridge shows its **10 worst elements**. Worst
+means the lowest mean condition over the episode. Change this with `max_bridges`, `max_elements`
+(`None` shows everything) and `rank_by` (`"mean"`, `"final"` or `"min"` condition):
+
+```python
+env = RecordBridgeHealth(env, max_bridges=5, max_elements=8, rank_by="min")
+env.plot(bridge=3, max_elements=None)          # every element of bridge 4
+env.history.worst_bridges()                    # ranking, worst first
+```
+
+During training, record and save the figures of only some episodes:
+
+```python
+env = RecordBridgeHealth(env, save_dir="figures", episode_trigger=lambda episode: episode % 100 == 0)
+```
+
+`python examples/visualize_bridges.py --level 3` saves the figures of an episode run by the built-in expert.
+
+### Code structure
+
+| Module (`InfrastructuresPlanner/envs/`) | Content |
+|--------|---------|
+| `infra_planner.py` | `InfraPlannerEnv`: Gymnasium interface, hierarchy of decisions, observations |
+| `parameters.py` | `InfraParameters`: network topology, intervention effects, costs and thresholds |
+| `deterioration.py` | `DeteriorationModel`: kinematic deterioration model, Kalman filter, aggregation of states |
+| `interventions.py` | `InterventionModel`: true and estimated intervention effects, effectiveness decay, action history |
+| `inspections.py` | `InspectionModel`: inspectors and inspection data |
+| `rewards.py` | `RewardModel` (costs and penalties) and `BudgetModel` |
+| `metrics.py` | compatibility and criticality metrics reported in `info` |
+| `decision_makers.py`, `policy_networks.py` | rule-based experts and the pre-trained agents |
+| `visualization.py` | `RecordBridgeHealth` wrapper, `HealthHistory` and the per-bridge / network health plots |
+| `rendering.py`, `evaluation.py` | live rendering of the controlled structure and evaluation of the experts |
+| `utils.py` | numerical tools (condition-space transformation, Gaussian mixtures, PDF truncation) |
+
+### Evaluating the built-in expert
+
+```bash
+python examples/run_expert.py --level 2 --episodes 10
+```
+
+### Running the tests
+
+```bash
+pip install -e ".[test]"
+pytest
 ```
 
 ## Remarks
 
-The Infra Planner package is originally developed based on the inspection and interventions database of the Transportation Ministry of Quebec (MTQ).
-
-
-* **Note**: RayEnvWrapper is an external package; therefore, it is required to verify the compatiblity with the OS in use.
+The InfraPlanner package was originally developed from the inspection and interventions database of the Transportation Ministry of Quebec (MTQ).
 
 ## Contributing
 

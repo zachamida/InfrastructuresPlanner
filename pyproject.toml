@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "InfrastructuresPlanner"
+dynamic = ["version"]
+description = "Benchmark RL environment for infrastructure maintenance planning"
+readme = "README.md"
+license = { file = "LICENSE.md" }
+authors = [{ name = "Zachary Hamida" }]
+requires-python = ">=3.9"
+dependencies = [
+    "gymnasium>=0.29",
+    "numpy>=1.23",
+    "scipy>=1.9",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=1.13"]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/zachamida/InfrastructuresPlanner"
+Paper = "https://doi.org/10.1016/j.ress.2023.109214"
+
+[tool.setuptools.dynamic]
+version = { attr = "InfrastructuresPlanner.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["InfrastructuresPlanner*"]
+
+[tool.setuptools.package-data]
+"InfrastructuresPlanner.envs" = ["data/*.mat", "model/pretrained/*.pt", "etc/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

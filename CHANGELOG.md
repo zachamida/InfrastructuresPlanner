@@ -1,0 +1,109 @@
+# Changelog
+
+All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
+
+## [2.0.0] - 2026-11-28
+
+Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulation bugs, so results are
+**not comparable** with v1. Use `v1.0.0` to reproduce results produced with the original environment.
+
+### Breaking changes
+- **Gymnasium API** (replaces the unmaintained `gym==0.23.1`):
+  - `reset(seed=None, options=None)` returns `(observation, info)`.
+  - `step(action)` returns `(observation, reward, terminated, truncated, info)`.
+  - Episodes end with `truncated=True` after `total_years`. The environment no longer resets itself silently
+    at the horizon. Calling `step()` after truncation raises an error until `reset()` is called.
+- **Environment IDs**: `InfraPlanner-v0` is replaced by `InfraPlanner-v2` (element level), plus
+  `InfraPlanner-Element-v2`, `InfraPlanner-Category-v2`, `InfraPlanner-Bridge-v2` and `InfraPlanner-Network-v2`.
+- **Constructor options**: every option is now a keyword argument of `InfraPlannerEnv(...)` (`discrete_actions`,
+  `include_budget`, `deterministic_model`, `selected_cat`, `fixed_start`, `total_years`, `extended_obs`,
+  `pretrained_agents`, `render_mode`). In v1 these were hard-coded attributes. `fixed_seed` and `infra_lvl` keep their
+  v1 positions.
+- **Action space** at the category and bridge levels is `Box(0, 1, (1,))`, the goal as a fraction of the
+  75-point condition scale. In v1 it was `Discrete(5)`, which allowed goals of up to 4 (300 condition points).
+- **Category-level observation** is 3-dimensional `[condition, speed, variability]`. v1 declared 4 dimensions but
+  returned 3.
+- **Rendering** uses `render_mode="human" | "rgb_array"` instead of the `plotting` attribute.
+- **Seeding** uses the Gymnasium-managed `self.np_random`. The env no longer reseeds NumPy's global random
+  generator, and `env.seed` is no longer overwritten by an integer.
+- **Pre-trained agents** are opt-in (`pretrained_agents=True`, requires PyTorch) and are stored as weights-only
+  `.pt` files in `envs/model/pretrained/`. The original training checkpoints (`*.tar`) are kept, but they are no
+  longer used or packaged.
+- `infra_planner` remains as an alias of `InfraPlannerEnv` in `InfrastructuresPlanner.envs.infra_planner`.
+  `InfrastructuresPlanner.envs.infra_planner` now refers to the module, not the class.
+- The `examples/run_expert.py` script replaces `envs/test_env.py`.
+- **Code structure**: the 2,300-line `infra_planner.py` is split into modules (`parameters`, `deterioration`,
+  `interventions`, `inspections`, `rewards`, `metrics`, `rendering`, `evaluation`). The internal state moved to
+  the corresponding models, e.g. `env.deterioration.e_Ex` and `env.interventions.counts` instead of
+  `env.e_Ex` and `env.actions_count`. `network.py` is renamed `policy_networks.py`.
+- The internal `decision_maker()` method is renamed `expert_action()`, and the decision makers are available
+  as `env.experts`.
+- Removed unused helpers (`ParamDictionary`, `get_rewards_sparse`, `expert_judge`, `pdf_plot_`,
+  `goal_category_to_element`).
+
+### Fixed
+- At the category and bridge levels, every intervention was applied to the first structural category (Beams),
+  because `elem_action` forced `self.cc = selected_cat`. Each category is now maintained.
+- Process noise (`Q`) and critical condition/speed thresholds are taken from the structural category being
+  simulated, not always from `selected_cat`.
+- The kernel regression that initialises deterioration speeds used the material of `selected_cat` and the initial
+  condition of the first element for every element. It now uses each element's own attributes.
+- Budget model:
+  - the budget vector was an integer array, so budgets and costs were truncated (costs became 0);
+  - the transition matrix dropped the previous budget (`budget_{t+1} = cost + income`);
+  - at the element level the budget was updated with a cost of 0 before the reward was computed;
+  - income, once granted, was added again every following year.
+- The category-level variability included the zero-valued padding slots of categories with fewer elements than
+  the largest category.
+- The element counter was never reset at the category level, so the inspector never changed after the first year.
+- Observation bounds with `include_budget=True` did not contain the bridge priority (declared range `[1, 1]`) or
+  negative budgets.
+- The built-in expert decision makers (`test_env`) crashed at every level. They indexed observation entries that no
+  longer exist, and the category agent was called without its `cc` argument. The rules now use
+  `[condition, speed, variability]`.
+- Pre-trained agents were never loaded when PyTorch was installed (inverted flag), and the environment crashed
+  when PyTorch was missing (`filenames_bridge` undefined, unconditional `torch` import).
+- Data and model files were loaded relative to the current working directory.
+- Networks in which a later bridge had more elements in a category than the first bridge crashed at
+  `reset()`, because the inspection buffer was sized from the first bridge.
+- The speed-constraint step (PDF truncation) produced negative variances or `inf`/`nan` when the constraint was
+  evaluated far in the tail. It now uses numerically stable truncated-normal moments.
+- `network.py` modified its input tensor in place and created a new device object on every forward pass.
+
+### Added
+- **Network level** (`infra_lvl=3`, `InfraPlanner-Network-v2`). In v1 this level was unfinished and could not
+  be selected. The action is a network goal in `Box(0, 1)`. Each year the bridges are visited from the worst to
+  the best condition, and each receives a share of the goal proportional to its condition deficit. The
+  observation is `[condition, speed, variability between bridges]` followed by `[condition, speed]` of each
+  bridge. The reward adds a shutdown penalty per bridge, and the v1 bridge-reward bug (only the last category's
+  reward was kept) and penalty-sign bug are fixed.
+- **Bridge health visualization** (`visualization.py`). The `RecordBridgeHealth` wrapper records, every year,
+  the estimated and true condition, uncertainty, inspections and interventions of every structural element.
+  It is off unless the environment is wrapped, can be switched with `enabled`, and records selected
+  episodes with `episode_trigger`. `plot_bridge_health` draws one dashboard per bridge (the bridge against
+  its categories, interventions per year, one panel per structural category) for the condition or the
+  deterioration speed. `plot_network_health` draws a heatmap of every element of every bridge.
+  `HealthHistory` can be saved to `.npz`, reloaded, or exported as a table (`to_columns`).
+  Large networks are trimmed to the worst structures: the network views cover the 10 worst bridges and each
+  bridge shows its 10 worst elements, ranked by mean (or final / minimum) condition over the episode
+  (`max_bridges`, `max_elements`, `rank_by`; `HealthHistory.worst_bridges` / `worst_elements`).
+- `InspectionModel` keeps the latest inspection of every element (`last_value`, `last_var`, `last_year`).
+- `InfraParameters` dataclass holding every model parameter, including the network topology, which can be
+  customised through `InfraPlannerEnv(params=...)`.
+- `extended_obs=True` (element level): appends condition std, years since the last intervention, and years remaining.
+- `test_env()` returns a metrics dictionary and seeds episode `i` with `i` for reproducible evaluations.
+- Test suite (`pytest`) covering the Gymnasium API checker, seeding, observation bounds, truncation and regression
+  tests for the fixes above.
+- `pyproject.toml` packaging with package data, and an optional `torch` extra. Requires matplotlib >= 3.7.
+
+### Performance
+- About 2x faster steps. The condition-space transformation is vectorised (the v1 code built two `scipy.interp1d`
+  objects per scalar conversion), PDF truncation uses its closed form instead of an SVD and Gram-Schmidt per call,
+  process noise uses pre-computed Cholesky factors, and constant tables and decision makers are built once in
+  `__init__` instead of on every `reset()`.
+
+## [1.0.0]
+
+Original release of the gym-based environment (labelled `0.0.1` in its `setup.py`), as used in
+*Hierarchical reinforcement learning for transportation infrastructure maintenance planning*
+(Hamida & Goulet, Reliability Engineering & System Safety, 2023). Tagged `v1.0.0`.
