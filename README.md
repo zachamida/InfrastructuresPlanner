@@ -19,7 +19,8 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **3.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
+| **3.1.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bridge layers, element IDs and the layered health heatmap; same dynamics and environment IDs (`InfraPlanner-*-v3`) as 3.0.0. Git tag `v3.1.0`. |
+| **3.0.0** | Gymnasium | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
 | **2.0.0** | Gymnasium | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
 
@@ -41,7 +42,7 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 Install the latest release:
 
 ```bash
-pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.0.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.1.0"
 ```
 
 Or clone the repo and install the package in editable mode:
@@ -179,7 +180,49 @@ During training, record and save the figures of only some episodes:
 env = RecordBridgeHealth(env, save_dir="figures", episode_trigger=lambda episode: episode % 100 == 0)
 ```
 
-`python examples/visualize_bridges.py --level 3` saves the figures of an episode run by the built-in expert.
+`python examples/visualize_bridges.py --level 3` saves the figures of an episode run by the built-in expert
+(add `--animate` for the layered heatmap GIFs, `--live` to watch it live).
+
+### Bridge layers and element IDs
+
+Each bridge is seen as a stack of layers, one per structural category; from the top: guardrail, pavement,
+slabs, beams, front walls and wing walls (change it with `InfraParameters(layer_order=...)`). Every element
+has a location in its layer (the part of the bridge length it covers and a lane, for elements side by side)
+and an ID that tells where it is: `SL-02` is the second slab from the start of the bridge. By default the
+elements of a layer split the bridge length into equal parts; give your own IDs and locations with
+`element_layout`:
+
+```python
+from InfrastructuresPlanner.envs import InfraParameters, InfraPlannerEnv
+
+params = InfraParameters(network=[[4, 2, 3, 2, 4, 3]], element_layout={
+    "Beams": [("BM-G1", 0, 1, 0), ("BM-G2", 0, 1, 1), ("BM-G3", 0, 1, 2), ("BM-G4", 0, 1, 3)],  # id, start, end, lane
+    "Front Wall": [("FW-N", 0.0, 0.1), ("FW-S", 0.9, 1.0)],                                     # id, start, end
+    "Slabs": ["SL-A", "SL-B", "SL-C"],                                                          # IDs only
+})
+env = InfraPlannerEnv(infra_lvl=2, params=params)
+env.layout.id(0, 0, 1)        # 'BM-G2'
+env.layout.find("FW-S")       # (category, element) = (1, 1)
+```
+
+The IDs label the elements in every figure, and the **layered health heatmap** shows the condition of every
+element of a bridge, layer by layer, as it changes over time:
+
+![Layered health heatmap of a bridge over 100 years: one band per layer, one cell per element, coloured by condition, with the interventions of each year and the condition of the whole bridge below](docs/images/bridge-layers.gif)
+
+*A bridge managed by the built-in expert for 100 years (red: deteriorated, blue: healthy; triangles:
+maintenance, stars: replacements). Regenerate it with `python docs/make_readme_gif.py`.*
+
+```python
+env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=2), live=True)   # live window while the agent acts
+# ... run an episode ...
+env.plot_layers(bridge=0, year=40)                   # one year
+env.animate_layers(bridge=0, save_path="bridge-1.gif")  # replay (.gif, .html; .mp4 needs ffmpeg)
+```
+
+The live window needs an interactive matplotlib backend (a desktop session, or `%matplotlib widget` in
+Jupyter); it costs about 25 ms per refresh and can be thinned with `live_every`. In a notebook,
+`HTML(env.animate_layers(0).to_jshtml())` shows an interactive player.
 
 ### Code structure
 
@@ -193,7 +236,9 @@ env = RecordBridgeHealth(env, save_dir="figures", episode_trigger=lambda episode
 | `rewards.py` | `RewardModel` (costs and penalties) and `BudgetModel` |
 | `metrics.py` | compatibility and criticality metrics reported in `info` |
 | `decision_makers.py`, `policy_networks.py` | rule-based experts and the pre-trained agents |
+| `layout.py` | `BridgeLayout`: structural categories as layers, element locations and IDs |
 | `visualization.py` | `RecordBridgeHealth` wrapper, `HealthHistory` and the per-bridge / network health plots |
+| `bridge_layers.py` | layered health heatmap of a bridge: static, animated or live |
 | `rendering.py`, `evaluation.py` | live rendering of the controlled structure and evaluation of the experts |
 | `utils.py` | numerical tools (condition-space transformation, Gaussian mixtures, PDF truncation) |
 

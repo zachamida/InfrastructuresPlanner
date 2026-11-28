@@ -40,6 +40,7 @@ from InfrastructuresPlanner.envs.deterioration import DeteriorationModel
 from InfrastructuresPlanner.envs.evaluation import evaluate_expert
 from InfrastructuresPlanner.envs.inspections import InspectionModel
 from InfrastructuresPlanner.envs.interventions import InterventionModel
+from InfrastructuresPlanner.envs.layout import BridgeLayout
 from InfrastructuresPlanner.envs.metrics import PerformanceMetrics
 from InfrastructuresPlanner.envs.parameters import CATEGORY_NAMES, InfraParameters
 from InfrastructuresPlanner.envs.rendering import Renderer
@@ -98,6 +99,8 @@ class InfraPlannerEnv(gym.Env):
         self.params = params if params is not None else InfraParameters()
         self.network = self.params.network    # network[b, c]: number of elements of category c in bridge b
         self.n_bridges, self.n_categories = self.network.shape
+        # structural categories as layers, element locations and IDs
+        self.layout = BridgeLayout(self.network, self.params.layer_order, self.params.element_layout)
 
         # simulation modules
         self.deterioration = DeteriorationModel(self.params)

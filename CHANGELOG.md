@@ -2,6 +2,34 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
+## [3.1.0] - 2026-11-28
+
+Adds bridge layers, element IDs and the layered health heatmap. The simulation is unchanged (trajectories are
+identical to 3.0.0), so the environment IDs stay `-v3`.
+
+### Added
+- **Bridge layers.** Structural categories are treated as the layers of a bridge, by default from the top:
+  guardrail, pavement, slabs, beams, front walls and wing walls (`InfraParameters.layer_order`).
+- **Element locations and IDs** (`layout.py`, `env.layout`). Each element has a location in its layer: the part
+  of the bridge length it covers and a lane, for elements side by side. Its ID encodes the layer and the
+  position (`SL-02`: second slab from the start of the bridge). Locations are assigned automatically (equal
+  parts of the bridge length) unless given in `InfraParameters.element_layout`, as IDs only or as IDs with
+  positions and lanes. The layout is validated: counts, ranges, unique IDs, and no overlap within a lane.
+- **Layered health heatmap** (`bridge_layers.py`): a side view of a bridge with one band per layer and one cell
+  per element at its location, coloured by condition, with the interventions of the year and a timeline of
+  the whole bridge. It can be shown for one year (`plot_bridge_layers`), replayed (`animate_bridge_layers`:
+  GIF, HTML player, MP4 with ffmpeg) or watched live while the agent acts
+  (`RecordBridgeHealth(live=True, live_every=...)`, about 25 ms per refresh). `save_animations=True` saves
+  the replay of each saved bridge at the end of recorded episodes.
+- `HealthHistory.condition_at(year, bridge)`, and an `element_id` column in `HealthHistory.to_columns()`.
+- The README shows the layered heatmap of a 100-year episode (`docs/images/bridge-layers.gif`, regenerated
+  with `python docs/make_readme_gif.py`).
+
+### Changed
+- Figures label the elements with their IDs (instead of `E1`, `E2`, ...). Category panels and heatmap rows
+  follow the layer order, and elements are ordered along the bridge.
+- Saved histories include the layout; histories saved earlier load with the automatic layout.
+
 ## [3.0.0] - 2026-11-28
 
 Version 3 fixes the intervention model and the state estimator. These fixes change the simulated dynamics,
