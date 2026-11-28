@@ -5,11 +5,12 @@ from gymnasium import spaces
 from gymnasium.utils.env_checker import check_env
 
 import InfrastructuresPlanner
-from InfrastructuresPlanner.envs import CATEGORY_NAMES, InfraPlannerEnv
+from InfrastructuresPlanner.envs import CATEGORY_NAMES, InfraParameters, InfraPlannerEnv
 from InfrastructuresPlanner.envs import decision_makers
 from InfrastructuresPlanner.envs.utils import SpaceTransformation, StateConstraints
 
-LEVELS = [0, 1, 2]
+LEVELS = [0, 1, 2, 3]
+THREE_BRIDGES = InfraParameters(network=[[2, 2, 3, 2, 4, 3], [2, 2, 2, 2, 2, 2], [1, 1, 1, 1, 1, 1]])
 CONFIGS = [
     dict(infra_lvl=0),
     dict(infra_lvl=1),
@@ -21,7 +22,15 @@ CONFIGS = [
     dict(infra_lvl=0, include_budget=True, extended_obs=True),
     dict(infra_lvl=2, deterministic_model=True),
     dict(infra_lvl=0, selected_cat=5, fixed_start=True),
+    dict(infra_lvl=3),
+    dict(infra_lvl=3, discrete_actions=True),
+    dict(infra_lvl=3, include_budget=True),
+    dict(infra_lvl=3, params=THREE_BRIDGES),
 ]
+
+
+def config_id(kwargs):
+    return ",".join(f"{a}={b}" if a != "params" else f"network={b.network.shape}" for a, b in kwargs.items())
 
 
 def rollout(env, seed=0, max_steps=None):
@@ -45,7 +54,8 @@ def test_version():
 
 
 @pytest.mark.parametrize("env_id,level", [("InfraPlanner-v2", 0), ("InfraPlanner-Element-v2", 0),
-                                          ("InfraPlanner-Category-v2", 1), ("InfraPlanner-Bridge-v2", 2)])
+                                          ("InfraPlanner-Category-v2", 1), ("InfraPlanner-Bridge-v2", 2),
+                                          ("InfraPlanner-Network-v2", 3)])
 def test_registered_ids(env_id, level):
     env = gym.make(env_id)
     assert env.unwrapped.infra_lvl == level
@@ -55,7 +65,7 @@ def test_registered_ids(env_id, level):
     env.close()
 
 
-@pytest.mark.parametrize("kwargs", CONFIGS, ids=lambda k: ",".join(f"{a}={b}" for a, b in k.items()))
+@pytest.mark.parametrize("kwargs", CONFIGS, ids=config_id)
 def test_check_env(kwargs):
     check_env(InfraPlannerEnv(**kwargs), skip_render_check=True)
 
@@ -68,7 +78,11 @@ def test_works_from_any_working_directory(tmp_path, monkeypatch):
 
 def test_invalid_arguments():
     with pytest.raises(ValueError):
-        InfraPlannerEnv(infra_lvl=3)
+        InfraPlannerEnv(infra_lvl=4)
+    with pytest.raises(ValueError):
+        InfraParameters(network=[[2, 2, 2]])            # one entry per structural category required
+    with pytest.raises(ValueError):
+        InfraParameters(network=[[2, 2, 0, 2, 2, 2]])   # every category needs an element
     with pytest.raises(ValueError):
         InfraPlannerEnv(infra_lvl=1, extended_obs=True)
     with pytest.raises(ValueError):
@@ -79,7 +93,7 @@ def test_invalid_arguments():
 
 def test_action_spaces():
     assert InfraPlannerEnv(infra_lvl=0).action_space == spaces.Discrete(5)
-    for lvl in (1, 2):
+    for lvl in (1, 2, 3):
         space = InfraPlannerEnv(infra_lvl=lvl).action_space
         assert isinstance(space, spaces.Box) and space.shape == (1,)
         assert space.low[0] == 0 and space.high[0] == 1
@@ -94,7 +108,7 @@ def test_invalid_discrete_action_raises():
         env.step(5)
 
 
-@pytest.mark.parametrize("kwargs", CONFIGS, ids=lambda k: ",".join(f"{a}={b}" for a, b in k.items()))
+@pytest.mark.parametrize("kwargs", CONFIGS, ids=config_id)
 def test_observations_stay_in_space(kwargs):
     env = InfraPlannerEnv(**kwargs)
     observations, rewards, *_ = rollout(env, seed=3)
@@ -109,6 +123,8 @@ def test_observation_shapes():
     assert InfraPlannerEnv(infra_lvl=2).observation_space.shape == (3,)
     assert InfraPlannerEnv(infra_lvl=0, extended_obs=True).observation_space.shape == (5,)
     assert InfraPlannerEnv(infra_lvl=1, include_budget=True).observation_space.shape == (5,)
+    assert InfraPlannerEnv(infra_lvl=3).observation_space.shape == (3 + 2 * 2,)
+    assert InfraPlannerEnv(infra_lvl=3, params=THREE_BRIDGES).observation_space.shape == (3 + 2 * 3,)
 
 
 # ----------------------------------------------------------------------------- episode handling
@@ -265,7 +281,7 @@ def test_state_constraints_stable(speed_mean):
 # ----------------------------------------------------------------------------- experts, agents, rendering
 
 @pytest.mark.parametrize("kwargs", [dict(infra_lvl=0), dict(infra_lvl=1), dict(infra_lvl=2),
-                                    dict(infra_lvl=2, discrete_actions=True)])
+                                    dict(infra_lvl=2, discrete_actions=True), dict(infra_lvl=3)])
 def test_expert_evaluation_runs(kwargs, tmp_path):
     env = InfraPlannerEnv(**kwargs, total_years=40)
     results = env.test_env(episodes_num=2, plot=True, save_dir=str(tmp_path))
@@ -309,3 +325,107 @@ def test_pretrained_agents_load_and_act():
     assert actions <= set(range(5)) and len(actions) > 1
     assert env.experts.evaluate_agent_bridge(np.array([60.0, -0.5, 5.0])) in (0, 1)
     env.step(np.array([1.0], dtype=np.float32))
+
+
+# ----------------------------------------------------------------------------- network level
+
+def test_network_level_maintains_every_bridge():
+    env = InfraPlannerEnv(infra_lvl=3, params=THREE_BRIDGES)
+    env.reset(seed=0)
+    for _ in range(5):
+        env.step(np.array([1.0], dtype=np.float32))
+    per_bridge = env.interventions.counts[..., 1:].sum(axis=(1, 2, 3))
+    assert np.all(per_bridge > 0), per_bridge
+
+
+def test_network_goal_zero_means_no_intervention():
+    env = InfraPlannerEnv(infra_lvl=3)
+    env.reset(seed=0)
+    for _ in range(5):
+        env.step(np.array([0.0], dtype=np.float32))
+    assert env.interventions.counts[..., 1:].sum() == 0
+
+
+def test_network_observation_layout():
+    env = InfraPlannerEnv(infra_lvl=3, params=THREE_BRIDGES)
+    obs, _ = env.reset(seed=0)
+    det = env.deterioration
+    np.testing.assert_allclose(obs[:2], det.network_state(False)[0], rtol=1e-6)
+    for b in range(3):
+        np.testing.assert_allclose(obs[3 + 2 * b: 5 + 2 * b], det.bridge_state(b, False)[0], rtol=1e-6)
+
+
+def test_network_goal_shares_sum_to_network_goal():
+    env = InfraPlannerEnv(infra_lvl=3, params=THREE_BRIDGES)
+    env.reset(seed=0)
+    shares = []
+    for b in range(3):
+        env.cb = b
+        shares.append(env.goal_network_to_bridge(0.4))
+    np.testing.assert_allclose(sum(shares), 0.4 * 3)
+    worst = int(np.argmin(env.deterioration.b_Ex[:, 0]))
+    assert shares[worst] == max(shares)
+
+
+# ----------------------------------------------------------------------------- modules
+
+def test_intervention_history_and_counts():
+    env = InfraPlannerEnv()
+    env.reset(seed=0)
+    iv = env.interventions
+    iv.reset()
+    iv.record_history(0, 0, 0, 2)
+    assert iv.history[0, 0, 0, 2] == 0 and iv.history[0, 0, 0, 1] == env.total_years
+    iv.record_history(0, 0, 0, 0)
+    assert iv.history[0, 0, 0, 2] == 1
+    iv.record_history(0, 0, 0, 4)                       # a replacement resets the history
+    assert np.all(iv.history[0, 0, 0] == env.total_years)
+    for _ in range(3):
+        iv.count(0, 0, 0, 1)
+    assert iv.counts[0, 0, 0, 1] == 3
+    assert not iv.limit_exceeded(0, 0, 0, scale=1)
+    iv.counts[0, 0, 0, 4] = 3
+    assert iv.limit_exceeded(0, 0, 0, scale=1)
+
+
+def test_goal_to_action_index_is_monotonic():
+    iv = InfraPlannerEnv().interventions
+    actions = [iv.goal_to_action_index(g, 0, False) for g in np.linspace(0, 1, 50)]
+    assert actions[0] == 0 and actions[-1] == 4 and actions == sorted(actions)
+
+
+def test_inspection_schedule():
+    env = InfraPlannerEnv(infra_lvl=0)
+    env.reset(seed=0)
+    insp, rng = env.inspections, np.random.default_rng(0)
+    freq = insp.inspection_frq[0]
+    for year in range(1, 13):
+        insp.inspect(rng, 0, 0, 0, 60.0, year, new_campaign=True)
+        inspected = not np.isnan(insp.observation(0, 0)[0])
+        assert inspected == (year == 1 or year % freq == 0)
+
+
+def test_category_aggregation_matches_elements():
+    env = InfraPlannerEnv(infra_lvl=1)
+    env.reset(seed=0)
+    det = env.deterioration
+    n_e = env.network[0, 2]
+    np.testing.assert_allclose(det.c_Ex[0, 2], det.e_Ex[0, 2, :n_e, 0:3].mean(axis=0))
+    np.testing.assert_allclose(det.c_cs[0, 2], det.cs[0, 2, :n_e].mean(axis=0))
+
+
+def test_reward_model_penalties():
+    rewards = InfraPlannerEnv().rewards
+    rewards.reset()
+    assert rewards.shutdown_penalty(0, [90.0, -0.1]) == 0
+    assert rewards.shutdown_penalty(0, [30.0, -0.1]) < -1
+    assert rewards.element_reward(0, 0, 80.0, -0.1, False, False) == 0
+    assert rewards.element_reward(0, 0, 40.0, -0.1, False, False) < 0     # critical element
+
+
+def test_custom_parameters_are_used():
+    params = InfraParameters(network=[[1, 1, 1, 1, 1, 1]], max_budget=2, min_budget=1)
+    env = InfraPlannerEnv(infra_lvl=2, include_budget=True, params=params)
+    env.reset(seed=0)
+    assert env.deterioration.cs.shape[:3] == (1, 6, 1)
+    assert 1 <= env.budget.budget <= 2

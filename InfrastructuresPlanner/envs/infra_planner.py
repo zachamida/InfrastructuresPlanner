@@ -8,9 +8,11 @@
         0 : element level   - action space Discrete(5) (0: do nothing, 1-3: maintenance, 4: replace)
         1 : category level  - action space Box(0, 1, (1,)) goal (condition improvement / 75)
         2 : bridge level    - action space Box(0, 1, (1,)) goal (condition improvement / 75)
+        3 : network level   - action space Box(0, 1, (1,)) goal (average condition improvement / 75)
     With ``discrete_actions=True`` every level uses Discrete(2) (0: do nothing, 1: let the expert decide).
 
-    A goal set at a level is passed down the hierarchy bridge -> structural categories -> elements: the
+    A goal set at a level is passed down the hierarchy network -> bridges -> structural categories ->
+    elements: the
     sub-structures are visited from the worst to the best condition, each receives a share of the goal and
     the goal is reduced by the improvement achieved, until it is met.
 
@@ -43,7 +45,7 @@ from InfrastructuresPlanner.envs.parameters import CATEGORY_NAMES, InfraParamete
 from InfrastructuresPlanner.envs.rendering import Renderer
 from InfrastructuresPlanner.envs.rewards import BudgetModel, RewardModel
 
-LEVELS = ('element', 'category', 'bridge')
+LEVELS = ('element', 'category', 'bridge', 'network')
 _FIXED_SEED_VALUE = 1
 
 
@@ -56,7 +58,7 @@ class InfraPlannerEnv(gym.Env):
         """
         Args:
             fixed_seed: if True, every ``reset()`` without an explicit seed replays the same episode.
-            infra_lvl: 0 element, 1 structural category, 2 bridge.
+            infra_lvl: 0 element, 1 structural category, 2 bridge, 3 network of bridges.
             discrete_actions: binary action space (0: no intervention, 1: expert decides the intervention).
             include_budget: append [bridge priority, available budget] to the observation and penalise
                 interventions when the budget is exhausted.
@@ -130,6 +132,9 @@ class InfraPlannerEnv(gym.Env):
         elif self.level in ('category', 'bridge'):
             low += [0.0]                                # variability
             high += [100.0]
+        elif self.level == 'network':
+            low += [0.0] + [0.0, -20.0] * self.n_bridges     # variability | [condition, speed] of each bridge
+            high += [100.0] + [100.0, 0.0] * self.n_bridges
         if self.include_budget:
             low += [0.0, -np.inf]                       # bridge priority | available budget
             high += [1.0, np.inf]
@@ -184,6 +189,7 @@ class InfraPlannerEnv(gym.Env):
                     self._transition(0)
                 det.update_category(b, c)
             det.update_bridge(b)
+        det.update_network()
         self.cb, self.cc, self.ci = 0, self._default_category(), 0
         self.ec = self.network[self.cb, self.cc]
 
@@ -212,6 +218,8 @@ class InfraPlannerEnv(gym.Env):
         return float(np.clip(np.asarray(action, dtype=float).reshape(-1)[0], 0.0, 1.0))
 
     def _act(self, action):
+        if self.level == 'network':
+            return self.network_action_discrete(action) if self.discrete_actions else self.network_action(action)
         if self.level == 'bridge':
             return self.bridge_action_discrete(action) if self.discrete_actions else self.bridge_action(action)
         if self.level == 'category':
@@ -234,6 +242,32 @@ class InfraPlannerEnv(gym.Env):
         self.rewards.new_year()
 
     """ Hierarchy of actions ########################################################################################################"""
+
+    def network_action(self, goal):
+        det = self.deterioration
+        reward = 0
+        state = self.state_network_prep(goal, 1)
+        new_goal = copy.copy(goal)
+        bridge_cond = det.b_cs[:, 0] if self.deterministic_model else det.b_Ex[:, 0]
+        for b in np.argsort(bridge_cond):      # from the worst to the best bridge
+            self.cb = b
+            goal_bridge = self.goal_network_to_bridge(new_goal)
+            bridge_state, _ = det.bridge_state(b, self.deterministic_model)
+            bridge_reward = self.bridge_action(goal_bridge)[2]
+            worst_cat = int(np.argmin(det.c_cs[b, :, 0] if self.deterministic_model else det.c_Ex[b, :, 0]))
+            reward += bridge_reward + self.rewards.shutdown_penalty(worst_cat, bridge_state, replacement=False)
+            det.update_network()
+            state_one_bridge_update, _ = det.network_state(self.deterministic_model)
+            new_goal = self.goal_transition(state, goal, state_one_bridge_update)
+        self._advance_year(reward)
+        next_state = self.state_network_prep(goal, 0)
+        return state, goal, reward, next_state
+
+    def network_action_discrete(self, action):
+        goal = 0
+        if action != 0:
+            goal = self.experts.agent_high_lvl_bridge(self.state_network_prep(0, 0))
+        return self.network_action(goal)
 
     def bridge_action(self, goal):
         det = self.deterioration
@@ -345,6 +379,8 @@ class InfraPlannerEnv(gym.Env):
             det.estimate_transition(b, c, e, action, int_mu, int_Sigma, Q_int, y, obs_var)
 
     def _action_limit_scale(self):
+        if self.level == 'network':
+            return self.network[self.cb, self.cc] * self.n_categories * self.n_bridges
         if self.level == 'bridge':
             return self.network[self.cb, self.cc] * self.n_categories
         if self.level == 'category':
@@ -359,6 +395,15 @@ class InfraPlannerEnv(gym.Env):
         target = self.deterioration.max_cond if goal == 1 else self.params.b_min_functional_state[0]
         n_c = self.n_categories
         return max((target - cat_cond) / (target * n_c - state_sum) * goal * n_c, 0)
+
+    def goal_network_to_bridge(self, goal):
+        """Share of the network goal assigned to the current bridge, proportional to its deficit with
+        respect to the max. condition (the shares of all bridges sum to ``goal * n_bridges``)."""
+        det = self.deterioration
+        bridge_cond = det.b_cs[:, 0] if self.deterministic_model else det.b_Ex[:, 0]
+        deficit = np.maximum(det.max_cond - bridge_cond, 0)
+        share = deficit[self.cb] / deficit.sum() if deficit.sum() > 0 else 1 / self.n_bridges
+        return float(share * goal * self.n_bridges)
 
     @staticmethod
     def goal_transition(state, goal, next_state, goal_dim=0):
@@ -376,16 +421,19 @@ class InfraPlannerEnv(gym.Env):
             return self.experts.agent_element_lvl(state, self.cc)
         if self.level == 'category':
             return self.experts.agent_high_lvl(state, self.cc)
-        return self.experts.agent_high_lvl_bridge(state)
+        return self.experts.agent_high_lvl_bridge(state)   # bridge and network levels
 
     """ Observations ########################################################################################################"""
 
-    def assemble_state(self, state, variability=None):
-        if self.level == 'element' and self.extended_obs:
+    def assemble_state(self, state, kind, variability=None, per_bridge=None):
+        """Observation of an element / category / bridge / the network from its [condition, speed]."""
+        if kind == 'network':
+            state = np.concatenate([state, [variability], per_bridge])
+        elif kind == 'element' and self.extended_obs:
             std = self.deterioration.element_condition_std(self.cb, self.cc, self.ci, self.deterministic_model)
             state = np.append(state, [std, self.interventions.years_since_last_action(),
                                       self.total_years - self.current_year])
-        elif self.level in ('category', 'bridge'):
+        elif kind in ('category', 'bridge'):
             state = np.append(state, variability)
         if self.include_budget:
             state = np.append(state, [self.budget.priority, self.budget.available])
@@ -393,21 +441,31 @@ class InfraPlannerEnv(gym.Env):
 
     def state_element_prep(self):
         return self.assemble_state(self.deterioration.element_state(self.cb, self.cc, self.ci,
-                                                                    self.deterministic_model))
+                                                                    self.deterministic_model), 'element')
 
     def state_category_prep(self, goal, compatibility_check):
         det = self.deterioration
         if compatibility_check:
             cond = det.condition('category', self.deterministic_model, self.cb, self.cc)
             self.metrics.check_goal('category', cond, goal, det.max_cond)
-        return self.assemble_state(*det.category_state(self.cb, self.cc, self.deterministic_model))
+        state, variability = det.category_state(self.cb, self.cc, self.deterministic_model)
+        return self.assemble_state(state, 'category', variability)
 
     def state_bridge_prep(self, goal, compatibility_check):
         det = self.deterioration
         if compatibility_check:
             cond = det.condition('bridge', self.deterministic_model, self.cb)
             self.metrics.check_goal('bridge', cond, goal, det.max_cond)
-        return self.assemble_state(*det.bridge_state(self.cb, self.deterministic_model))
+        state, variability = det.bridge_state(self.cb, self.deterministic_model)
+        return self.assemble_state(state, 'bridge', variability)
+
+    def state_network_prep(self, goal, compatibility_check):
+        det = self.deterioration
+        if compatibility_check:
+            self.metrics.check_goal('network', det.condition('network', self.deterministic_model), goal, det.max_cond)
+        state, variability = det.network_state(self.deterministic_model)
+        per_bridge = np.concatenate([det.bridge_state(b, self.deterministic_model)[0] for b in range(self.n_bridges)])
+        return self.assemble_state(state, 'network', variability, per_bridge)
 
     """ Rendering / evaluation ########################################################################################################"""
 

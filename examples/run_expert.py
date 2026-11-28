@@ -9,7 +9,7 @@ from InfrastructuresPlanner.envs import InfraPlannerEnv
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--level", type=int, default=2, help="0: element, 1: category, 2: bridge")
+    parser.add_argument("--level", type=int, default=2, help="0: element, 1: category, 2: bridge, 3: network")
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--discrete", action="store_true", help="binary action space")
     args = parser.parse_args()
