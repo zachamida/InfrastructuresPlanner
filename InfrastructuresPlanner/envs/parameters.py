@@ -14,6 +14,11 @@ CATEGORY_NAMES = ("Beams", "Front Wall", "Slabs", "Guardrail", "Wing Wall", "Pav
 N_CATEGORIES = len(CATEGORY_NAMES)
 ACTION_NAMES = ("do nothing", "maintenance (low)", "maintenance (medium)", "maintenance (high)", "replace")
 N_ACTIONS = len(ACTION_NAMES)
+# structural categories as layers of a bridge, from the top layer to the bottom one
+DEFAULT_LAYER_ORDER = ("Guardrail", "Pavement", "Slabs", "Beams", "Front Wall", "Wing Wall")
+# prefix of the element IDs of each layer (e.g. SL-02: second slab from the start of the bridge)
+LAYER_CODES = {"Beams": "BM", "Front Wall": "FW", "Slabs": "SL", "Guardrail": "GR", "Wing Wall": "WW",
+               "Pavement": "PV"}
 
 
 def _array(values):
@@ -26,6 +31,10 @@ class InfraParameters:
     # network[b, c] = number of structural elements of category c in bridge b
     network: np.ndarray = field(default_factory=lambda: np.array([[2, 2, 3, 2, 4, 3],
                                                                    [2, 2, 2, 2, 2, 2]]))
+    # structural categories as layers of a bridge (from the top), and manual element locations / IDs
+    # (see layout.py; by default the elements of a layer split the bridge length into equal parts)
+    layer_order: tuple = DEFAULT_LAYER_ORDER
+    element_layout: dict = None
     # structural attributes used by the regression model of the initial deterioration speed
     material: tuple = (8, 5, 1, 3, 6, 3)   # material index per category
     age: float = 50
@@ -104,6 +113,8 @@ class InfraParameters:
             raise ValueError("every structural category needs at least one element")
         if self.service_life_step <= 0:
             raise ValueError("service_life_step must be positive")
+        from InfrastructuresPlanner.envs.layout import BridgeLayout
+        BridgeLayout(self.network, self.layer_order, self.element_layout)   # validates the layout
 
     @property
     def n_bridges(self):

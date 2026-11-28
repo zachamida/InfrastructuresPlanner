@@ -32,6 +32,7 @@ import gymnasium as gym
 import numpy as np
 
 from InfrastructuresPlanner.envs.infra_planner import InfraPlannerEnv
+from InfrastructuresPlanner.envs.layout import BridgeLayout
 from InfrastructuresPlanner.envs.parameters import ACTION_NAMES, CATEGORY_NAMES
 from InfrastructuresPlanner.envs.utils import SpaceTransformation
 
@@ -69,6 +70,7 @@ class HealthHistory:
         n_years = meta["total_years"] + 1
         shape = (n_years,) + self.network.shape + (int(self.network.max()),)
         self.element_mask = np.arange(shape[-1]) < self.network[..., None]          # (bridge, category, element)
+        self.layout = BridgeLayout.from_meta(meta.get("layout"), self.network)       # element IDs and locations
         if arrays is None:
             arrays = dict(est_mean=np.full(shape + (2,), np.nan, np.float32),        # [condition, speed]
                           est_var=np.full(shape + (2,), np.nan, np.float32),
@@ -90,7 +92,8 @@ class HealthHistory:
                     critical_state=[[float(v) for v in cs] for cs in p.critical_state],
                     shutdown_cond=float(p.shutdown_cond), shutdown_speed=float(p.shutdown_speed),
                     functional_cond=float(p.functional_cond), n_transform=int(p.n_transform),
-                    max_condition=float(p.max_condition), min_condition=float(p.min_condition))
+                    max_condition=float(p.max_condition), min_condition=float(p.min_condition),
+                    layout=env.layout.to_meta())
         return cls(meta)
 
     # ------------------------------------------------------------------ recording
@@ -154,6 +157,12 @@ class HealthHistory:
         mean, _, _, upper, lower = self.ST.transformed_to_original_speed(
             self.est_mean[..., 0], self.est_mean[..., 1], self.est_var[..., 1])
         return {"estimate": mean, "lower": lower, "upper": upper}[kind]
+
+    def condition_at(self, year, bridge, kind="estimate"):
+        """(category, element) condition of ``bridge`` in ``year`` on the original scale."""
+        if kind == "true" or not self.has_estimates:
+            return self.ST.transformed_to_original(self.true_state[year, bridge, ..., 0])
+        return self.ST.transformed_to_original(self.est_mean[year, bridge, ..., 0])
 
     def inspection_condition(self):
         """Inspected condition on the original scale (NaN where there was no inspection)."""
@@ -234,7 +243,8 @@ class HealthHistory:
         t = np.repeat(years, len(idx))
         b, c, e = (np.tile(idx[:, k], len(years)) for k in range(3))
         cond, lower, upper, true = (self.condition(k)[t, b, c, e] for k in ("estimate", "lower", "upper", "true"))
-        return dict(year=t, bridge=b, category=np.array(self.meta["category_names"])[c], element=e,
+        ids = np.array([self.layout.id(bb, cc, ee) for bb, cc, ee in zip(b, c, e)], dtype=object)
+        return dict(year=t, bridge=b, category=np.array(self.meta["category_names"])[c], element=e, element_id=ids,
                     condition=cond, condition_lower=lower, condition_upper=upper, true_condition=true,
                     speed=self.speed()[t, b, c, e], inspection=self.inspection_condition()[t, b, c, e],
                     action=self.action[t, b, c, e])
@@ -264,16 +274,22 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
         overview: also save the network overview when more than one bridge is simulated.
         dpi: resolution of the saved figures.
         plot_kwargs: keyword arguments passed to :func:`plot_bridge_health` for the saved figures.
+        save_animations: also save the layered heatmap of each saved bridge as a GIF (slower).
+        live: open a window showing the layered heatmap while the episode runs (interactive backend only).
+        live_bridge: bridge shown live (default: the first simulated bridge).
+        live_every: refresh the live window every ``live_every`` years.
         enabled: switch the recording on/off (can be changed at any time).
     """
 
     def __init__(self, env, save_dir=None, episode_trigger=None, bridges=None, max_bridges=10, max_elements=10,
                  rank_by="mean", name_prefix="bridge-health", overview=True, dpi=150, plot_kwargs=None,
-                 enabled=True):
+                 save_animations=False, live=False, live_bridge=None, live_every=1, enabled=True):
         gym.utils.RecordConstructorArgs.__init__(self, save_dir=save_dir, episode_trigger=episode_trigger,
                                                  bridges=bridges, max_bridges=max_bridges, max_elements=max_elements,
                                                  rank_by=rank_by, name_prefix=name_prefix, overview=overview,
-                                                 dpi=dpi, plot_kwargs=plot_kwargs, enabled=enabled)
+                                                 dpi=dpi, plot_kwargs=plot_kwargs, save_animations=save_animations,
+                                                 live=live, live_bridge=live_bridge, live_every=live_every,
+                                                 enabled=enabled)
         gym.Wrapper.__init__(self, env)
         if not isinstance(env.unwrapped, InfraPlannerEnv):
             raise TypeError("RecordBridgeHealth wraps an InfraPlannerEnv")
@@ -289,7 +305,12 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
         self.overview = overview
         self.dpi = dpi
         self.plot_kwargs = plot_kwargs or {}
+        self.save_animations = save_animations
         self.enabled = enabled
+        self._live = None
+        if live:
+            from InfrastructuresPlanner.envs.bridge_layers import LiveBridgeLayers
+            self._live = LiveBridgeLayers(live_bridge, live_every)
         self.episode_id = -1
         self.history = None          # latest recorded episode
         self.saved_files = []        # files saved for the latest recorded episode
@@ -306,6 +327,8 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
             self.history.record(base, np.zeros_like(base.interventions.counts))
             self._prev_counts = base.interventions.counts.copy()
             self.saved_files = []
+            if self._live is not None:
+                self._live.start(self.history, base.current_year)
         return obs, info
 
     def step(self, action):
@@ -314,6 +337,8 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
             base = self.env.unwrapped
             self.history.record(base, self._prev_counts, reward)
             np.copyto(self._prev_counts, base.interventions.counts)
+            if self._live is not None:
+                self._live.refresh(base.current_year, force=terminated or truncated)
             if (terminated or truncated) and self.save_dir is not None:
                 self.save_figures()
         return obs, reward, terminated, truncated, info
@@ -334,6 +359,17 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
                   **kwargs}
         return plot_network_health(self._require_history(), **kwargs)
 
+    def plot_layers(self, bridge=0, year=None, **kwargs):
+        """Layered health heatmap of ``bridge`` in ``year`` (see :func:`bridge_layers.plot_bridge_layers`)."""
+        from InfrastructuresPlanner.envs.bridge_layers import plot_bridge_layers
+        return plot_bridge_layers(self._require_history(), bridge, year, **kwargs)
+
+    def animate_layers(self, bridge=0, save_path=None, **kwargs):
+        """Animation of the layered health heatmap of ``bridge`` over the latest recorded episode (see
+        :func:`bridge_layers.animate_bridge_layers`)."""
+        from InfrastructuresPlanner.envs.bridge_layers import animate_bridge_layers
+        return animate_bridge_layers(self._require_history(), bridge, save_path=save_path, **kwargs)
+
     def save_figures(self, directory=None):
         """Save the figures of the latest recorded episode; returns the file paths."""
         history = self._require_history()
@@ -346,6 +382,9 @@ class RecordBridgeHealth(gym.Wrapper, gym.utils.RecordConstructorArgs):
             fig = self.plot(b, **self.plot_kwargs)
             paths.append(f"{stem}-bridge-{b + 1}.png")
             fig.savefig(paths[-1], dpi=self.dpi)
+            if self.save_animations:
+                paths.append(f"{stem}-bridge-{b + 1}-layers.gif")
+                self.animate_layers(b, save_path=paths[-1])
         if self.overview and len(history.simulated_bridges()) > 1:
             paths.append(f"{stem}-network.png")
             self.plot_network().savefig(paths[-1], dpi=self.dpi)
@@ -453,7 +492,8 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     shown = np.zeros_like(simulated)
     for c, e in selected:
         shown[c, e] = True
-    categories = [c for c in sim_categories if shown[c].any()]      # categories with a panel
+    layout = history.layout
+    categories = sorted((c for c in sim_categories if shown[c].any()), key=layout.layer_rank)  # top layer first
     meta, names = history.meta, history.meta["category_names"]
     has_est = history.has_estimates
     getter = history.condition if quantity == "condition" else history.speed
@@ -540,7 +580,8 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
         ax = fig.add_subplot(gs[2 + row, col], sharex=ax_bridge, sharey=first)
         first = first or ax
         _style_axes(ax)
-        elements = [e for e in range(history.network[bridge, c]) if shown[c, e]]
+        elements = sorted((e for e in range(history.network[bridge, c]) if shown[c, e]),
+                          key=lambda e: layout.sort_key(bridge, c, e))       # along the bridge
         many = len(elements) > capacity      # too many to tell apart: neutral lines without labels
         labels = []
         for k, e in enumerate(elements):
@@ -561,7 +602,7 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
                     if hit.any():
                         ax.plot(years[hit], y[hit], linestyle="", marker=marker, markersize=size, color=color,
                                 markeredgecolor="white", markeredgewidth=0.7, zorder=5)
-            labels.append((y[-1], f"E{e + 1}"))
+            labels.append((y[-1], layout.id(bridge, c, e)))
         if quantity == "condition":
             _threshold(ax, criticals[i], "critical", years[0] - 0.5)
         ax.set_ylim(*y_range)
@@ -591,7 +632,7 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
     if several:
         handles.append(Line2D([], [], color=CONTEXT, linewidth=1.0, label="structural category"))
     handles.append(Line2D([], [], color=key, linewidth=1.5,
-                          label="element (E#), estimated" if has_est else "element (E#), true"))
+                          label="element (labelled by ID), estimated" if has_est else "element (labelled by ID), true"))
     if lower is not None:
         handles.append(Patch(facecolor=key, alpha=0.12, label="95% interval"))
     if true is not None:
@@ -643,7 +684,7 @@ def plot_network_health(history, kind="estimate", show_interventions=True, max_b
     for b in bridges:
         selected = history.worst_elements(b, max_elements, rank_by)
         trimmed |= len(selected) < simulated[b].sum()
-        rows += sorted((b, c, e) for c, e in selected)
+        rows += sorted(((b, c, e) for c, e in selected), key=lambda r: history.layout.sort_key(*r))
     condition = history.condition(kind)[years]
     data = np.array([condition[:, b, c, e] for b, c, e in rows])
     action = np.array([history.action[years, b, c, e] for b, c, e in rows])
@@ -662,7 +703,7 @@ def plot_network_health(history, kind="estimate", show_interventions=True, max_b
         elif rows[k][1] != rows[k - 1][1]:
             ax.axhline(k, color="white", linewidth=1.0)
     ax.set_yticks(np.arange(len(rows)) + 0.5)
-    ax.set_yticklabels([f"B{b + 1} · {names[c]} {e + 1}" for b, c, e in rows], fontsize=6.5)
+    ax.set_yticklabels([f"B{b + 1} · {names[c]} · {history.layout.id(b, c, e)}" for b, c, e in rows], fontsize=6.5)
     ax.tick_params(axis="y", length=0, colors=INK_SECONDARY)
     ax.tick_params(axis="x", colors=INK_SECONDARY, labelsize=8)
     for side in ("top", "right", "left"):
