@@ -19,7 +19,8 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **3.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
+| **3.1.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bridge layers, element IDs and the layered health heatmap; same dynamics and environment IDs (`InfraPlanner-*-v3`) as 3.0.0. Git tag `v3.1.0`. |
+| **3.0.0** | Gymnasium | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
 | **2.0.0** | Gymnasium | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
 
@@ -41,7 +42,7 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 Install the latest release:
 
 ```bash
-pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.0.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.1.0"
 ```
 
 Or clone the repo and install the package in editable mode:
@@ -206,6 +207,11 @@ env.layout.find("FW-S")       # (category, element) = (1, 1)
 
 The IDs label the elements in every figure, and the **layered health heatmap** shows the condition of every
 element of a bridge, layer by layer, as it changes over time:
+
+![Layered health heatmap of a bridge over 100 years: one band per layer, one cell per element, coloured by condition, with the interventions of each year and the condition of the whole bridge below](docs/images/bridge-layers.gif)
+
+*A bridge managed by the built-in expert for 100 years (red: deteriorated, blue: healthy; triangles:
+maintenance, stars: replacements). Regenerate it with `python docs/make_readme_gif.py`.*
 
 ```python
 env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=2), live=True)   # live window while the agent acts

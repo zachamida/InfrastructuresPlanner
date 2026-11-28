@@ -2,7 +2,7 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
-## [3.1.0] - Unreleased
+## [3.1.0] - 2026-11-28
 
 Adds bridge layers, element IDs and the layered health heatmap. The simulation is unchanged (trajectories are
 identical to 3.0.0), so the environment IDs stay `-v3`.
@@ -22,6 +22,8 @@ identical to 3.0.0), so the environment IDs stay `-v3`.
   (`RecordBridgeHealth(live=True, live_every=...)`, about 25 ms per refresh). `save_animations=True` saves
   the replay of each saved bridge at the end of recorded episodes.
 - `HealthHistory.condition_at(year, bridge)`, and an `element_id` column in `HealthHistory.to_columns()`.
+- The README shows the layered heatmap of a 100-year episode (`docs/images/bridge-layers.gif`, regenerated
+  with `python docs/make_readme_gif.py`).
 
 ### Changed
 - Figures label the elements with their IDs (instead of `E1`, `E2`, ...). Category panels and heatmap rows
