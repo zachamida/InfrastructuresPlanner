@@ -1,1 +1,7 @@
 *.vscode
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+test_policy_*.png
