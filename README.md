@@ -6,7 +6,7 @@
 Open-Source RL Environment for Planning Interventions on Transportation Infrastructure
 </p>
 
-InfraPlanner is an open-source Python RL environment that follows the [Gymnasium](https://gymnasium.farama.org/) API. It emulates the visual inspection process and produces probabilistic estimates of the deterioration condition and speed. The deterioration state can be obtained at the element level, the structural category level, and the bridge level.
+InfraPlanner is an open-source Python RL environment that follows the [Gymnasium](https://gymnasium.farama.org/) API. It emulates the visual inspection process and produces probabilistic estimates of the deterioration condition and speed. Decisions can be made at the element level, the structural category level, the bridge level, and the level of a network of bridges.
 
 Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
@@ -71,6 +71,7 @@ env = InfraPlannerEnv(infra_lvl=0, selected_cat=5, include_budget=True, extended
 | `InfraPlanner-v2`, `InfraPlanner-Element-v2` | element (`infra_lvl=0`) |
 | `InfraPlanner-Category-v2` | structural category (`infra_lvl=1`) |
 | `InfraPlanner-Bridge-v2` | bridge (`infra_lvl=2`) |
+| `InfraPlanner-Network-v2` | network of bridges (`infra_lvl=3`) |
 
 Extra options can be passed through `gym.make(id, **kwargs)`.
 
@@ -78,7 +79,7 @@ Extra options can be passed through `gym.make(id, **kwargs)`.
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `infra_lvl` | `0` | `0` element, `1` structural category, `2` bridge |
+| `infra_lvl` | `0` | `0` element, `1` structural category, `2` bridge, `3` network of bridges |
 | `fixed_seed` | `False` | every `reset()` without a seed replays the same episode |
 | `discrete_actions` | `False` | binary actions: `0` do nothing, `1` the built-in expert chooses the intervention |
 | `include_budget` | `False` | append `[bridge priority, available budget]` to the observation |
@@ -89,6 +90,7 @@ Extra options can be passed through `gym.make(id, **kwargs)`.
 | `extended_obs` | `False` | element level only: append condition std, years since the last intervention, years remaining |
 | `pretrained_agents` | `False` | use the pre-trained element agents inside the hierarchy (requires PyTorch) |
 | `render_mode` | `None` | `"human"` or `"rgb_array"` |
+| `params` | `None` | model parameters (`InfraParameters`), e.g. a custom network topology |
 
 ### Spaces
 
@@ -97,10 +99,44 @@ Extra options can be passed through `gym.make(id, **kwargs)`.
 | element | `[condition, speed]` | `Discrete(5)`: 0 do nothing, 1-3 maintenance (increasing intensity), 4 replace |
 | category | `[condition, speed, variability]` | `Box(0, 1, (1,))`: target improvement as a fraction of 75 condition points |
 | bridge | `[condition, speed, variability]` | `Box(0, 1, (1,))`: target improvement as a fraction of 75 condition points |
+| network | `[condition, speed, variability, condition_1, speed_1, ..., condition_B, speed_B]` | `Box(0, 1, (1,))`: target average improvement as a fraction of 75 condition points |
 
+Variability is the spread of the conditions of the sub-structures (elements, categories or bridges). A goal set at
+a level is passed down the hierarchy network → bridges → structural categories → elements. Sub-structures are
+visited from the worst to the best condition, and each gets a share of the goal until the goal is met.
 With `discrete_actions=True` every level uses `Discrete(2)`. Rewards are negative costs: intervention costs, plus penalties
 for critical states, repeated interventions and spending with an exhausted budget. Episodes are truncated after
 `total_years` years.
+
+### Custom network
+
+The network topology (number of bridges and number of elements per structural category) and all other model
+parameters are defined in `InfraParameters`:
+
+```python
+from InfrastructuresPlanner.envs import InfraParameters, InfraPlannerEnv
+
+# 3 bridges; columns: Beams, Front Wall, Slabs, Guardrail, Wing Wall, Pavement
+params = InfraParameters(network=[[2, 2, 3, 2, 4, 3],
+                                  [2, 2, 2, 2, 2, 2],
+                                  [1, 1, 1, 1, 1, 1]])
+env = InfraPlannerEnv(infra_lvl=3, params=params)
+```
+
+### Code structure
+
+| Module (`InfrastructuresPlanner/envs/`) | Content |
+|--------|---------|
+| `infra_planner.py` | `InfraPlannerEnv`: Gymnasium interface, hierarchy of decisions, observations |
+| `parameters.py` | `InfraParameters`: network topology, intervention effects, costs and thresholds |
+| `deterioration.py` | `DeteriorationModel`: kinematic deterioration model, Kalman filter, aggregation of states |
+| `interventions.py` | `InterventionModel`: true and estimated intervention effects, effectiveness decay, action history |
+| `inspections.py` | `InspectionModel`: inspectors and inspection data |
+| `rewards.py` | `RewardModel` (costs and penalties) and `BudgetModel` |
+| `metrics.py` | compatibility and criticality metrics reported in `info` |
+| `decision_makers.py`, `policy_networks.py` | rule-based experts and the pre-trained agents |
+| `rendering.py`, `evaluation.py` | plots and evaluation of the experts |
+| `utils.py` | numerical tools (condition-space transformation, Gaussian mixtures, PDF truncation) |
 
 ### Evaluating the built-in expert
 

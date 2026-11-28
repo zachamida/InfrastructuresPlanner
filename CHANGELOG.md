@@ -14,7 +14,7 @@ Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulat
   - Episodes end with `truncated=True` after `total_years`. The environment no longer resets itself silently
     at the horizon. Calling `step()` after truncation raises an error until `reset()` is called.
 - **Environment IDs**: `InfraPlanner-v0` is replaced by `InfraPlanner-v2` (element level), plus
-  `InfraPlanner-Element-v2`, `InfraPlanner-Category-v2` and `InfraPlanner-Bridge-v2`.
+  `InfraPlanner-Element-v2`, `InfraPlanner-Category-v2`, `InfraPlanner-Bridge-v2` and `InfraPlanner-Network-v2`.
 - **Constructor options**: every option is now a keyword argument of `InfraPlannerEnv(...)` (`discrete_actions`,
   `include_budget`, `deterministic_model`, `selected_cat`, `fixed_start`, `total_years`, `extended_obs`,
   `pretrained_agents`, `render_mode`). In v1 these were hard-coded attributes. `fixed_seed` and `infra_lvl` keep their
@@ -32,8 +32,14 @@ Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulat
 - `infra_planner` remains as an alias of `InfraPlannerEnv` in `InfrastructuresPlanner.envs.infra_planner`.
   `InfrastructuresPlanner.envs.infra_planner` now refers to the module, not the class.
 - The `examples/run_expert.py` script replaces `envs/test_env.py`.
-- Removed the unreachable, unfinished network-level code paths and unused helpers (`ParamDictionary`,
-  `get_rewards_sparse`, `get_rewards_bridge`, `expert_judge`, `pdf_plot_`, `goal_category_to_element`).
+- **Code structure**: the 2,300-line `infra_planner.py` is split into modules (`parameters`, `deterioration`,
+  `interventions`, `inspections`, `rewards`, `metrics`, `rendering`, `evaluation`). The internal state moved to
+  the corresponding models, e.g. `env.deterioration.e_Ex` and `env.interventions.counts` instead of
+  `env.e_Ex` and `env.actions_count`. `network.py` is renamed `policy_networks.py`.
+- The internal `decision_maker()` method is renamed `expert_action()`, and the decision makers are available
+  as `env.experts`.
+- Removed unused helpers (`ParamDictionary`, `get_rewards_sparse`, `expert_judge`, `pdf_plot_`,
+  `goal_category_to_element`).
 
 ### Fixed
 - At the category and bridge levels, every intervention was applied to the first structural category (Beams),
@@ -63,6 +69,14 @@ Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulat
 - `network.py` modified its input tensor in place and created a new device object on every forward pass.
 
 ### Added
+- **Network level** (`infra_lvl=3`, `InfraPlanner-Network-v2`). In v1 this level was unfinished and could not
+  be selected. The action is a network goal in `Box(0, 1)`. Each year the bridges are visited from the worst to
+  the best condition, and each receives a share of the goal proportional to its condition deficit. The
+  observation is `[condition, speed, variability between bridges]` followed by `[condition, speed]` of each
+  bridge. The reward adds a shutdown penalty per bridge, and the v1 bridge-reward bug (only the last category's
+  reward was kept) and penalty-sign bug are fixed.
+- `InfraParameters` dataclass holding every model parameter, including the network topology, which can be
+  customised through `InfraPlannerEnv(params=...)`.
 - `extended_obs=True` (element level): appends condition std, years since the last intervention, and years remaining.
 - `test_env()` returns a metrics dictionary and seeds episode `i` with `i` for reproducible evaluations.
 - Test suite (`pytest`) covering the Gymnasium API checker, seeding, observation bounds, truncation and regression
