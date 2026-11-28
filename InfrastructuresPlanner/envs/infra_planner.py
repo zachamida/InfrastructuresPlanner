@@ -366,15 +366,17 @@ class InfraPlannerEnv(gym.Env):
         b, c, e = self.cb, self.cc, self.ci
         rng = self.np_random
         det, interventions = self.deterioration, self.interventions
+        # the same effectiveness scales the true and the estimated effect of this intervention
+        alpha = interventions.effectiveness(b, c, e, action)
         int_noise = np.zeros(3)
         if 0 < action < 4:
-            int_noise = interventions.sample_true_effect(rng, b, c, e, action, self.current_year)
+            int_noise = interventions.sample_true_effect(rng, c, action, alpha)
         det.true_transition(rng, b, c, e, action, int_noise)
+        interventions.record_history(b, c, e, action)        # in both observation modes
         if not self.deterministic_model:
             new_campaign = self.ec == self.network[b, c] or self.level == 'element'
             self.inspections.inspect(rng, b, c, e, det.cs[b, c, e, 0], self.current_year, new_campaign)
-            interventions.record_history(b, c, e, action)
-            int_mu, int_Sigma, Q_int = interventions.estimated_effect(c, action)
+            int_mu, int_Sigma, Q_int = interventions.estimated_effect(c, action, alpha)
             y, obs_var = self.inspections.observation(c, e)
             det.estimate_transition(b, c, e, action, int_mu, int_Sigma, Q_int, y, obs_var)
 

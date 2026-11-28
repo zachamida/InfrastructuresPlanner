@@ -72,6 +72,9 @@ class InfraParameters:
     int_true_var: np.ndarray = _array([[10 ** -8, 0.05 ** 2, 10 ** -10],
                                        [2 ** 2, 0.1 ** 2, 10 ** -8],
                                        [4 ** 2, 0.15 ** 2, 10 ** -8]])
+    # years between two points of the service-life curves (data/service_life.mat) that give the
+    # effectiveness of repeating a maintenance action as a function of the time since it was last applied
+    service_life_step: float = 0.5
 
     # ------------------------------------------------------------------ rewards
     shutdown_cond: float = 35
@@ -99,6 +102,8 @@ class InfraParameters:
             raise ValueError(f"network must have shape (n_bridges, {N_CATEGORIES}), got {self.network.shape}")
         if np.any(self.network < 1):
             raise ValueError("every structural category needs at least one element")
+        if self.service_life_step <= 0:
+            raise ValueError("service_life_step must be positive")
 
     @property
     def n_bridges(self):

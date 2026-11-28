@@ -124,11 +124,13 @@ class StateConstraints:
         self.D = np.array([[0, 1, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0]])
         self.d = np.array([-50.0, 0])
 
-    def state_constraints(self, mu_kf, var_kf):
+    def state_constraints(self, mu_kf, var_kf, bounds=None):
+        """Truncate the speed to ``bounds`` = [lower, upper] (default ``self.d``)."""
+        d = self.d if bounds is None else bounds
         d0 = self.D[0, :]
         std_trunc = np.sqrt(d0 @ var_kf @ d0)
-        c_trunc = (self.d[0] - d0 @ mu_kf) / std_trunc
-        d_trunc = (self.d[1] - d0 @ mu_kf) / std_trunc
+        c_trunc = (d[0] - d0 @ mu_kf) / std_trunc
+        d_trunc = (d[1] - d0 @ mu_kf) / std_trunc
         mu, sigma = truncated_std_normal_moments(c_trunc, d_trunc)
         g = var_kf @ d0 / std_trunc
         return mu_kf + mu * g, var_kf + (sigma - 1) * np.outer(g, g)

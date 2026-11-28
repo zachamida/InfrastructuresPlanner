@@ -608,7 +608,7 @@ def plot_bridge_health(history, bridge=0, quantity="condition", show_true=True, 
                frameon=False, fontsize=7.5, labelcolor=INK_SECONDARY, handlelength=1.8, columnspacing=1.4)
     level = meta["level"]
     fig.suptitle(f"Bridge {bridge + 1} · {quantity} of the structural elements over {len(years)} years "
-                 f"({level} level)", x=0.01, ha="left", fontsize=12, color=INK, fontweight="semibold")
+                 f"({level} level)", x=0.01, ha="left", fontsize=12, color=INK, fontweight="bold")
     return fig
 
 
@@ -688,7 +688,7 @@ def plot_network_health(history, kind="estimate", show_interventions=True, max_b
     shown = (f"{len(bridges)} worst of {n_simulated} bridges" if len(bridges) < n_simulated else
              f"{len(bridges)} bridge{'s' if len(bridges) > 1 else ''}")
     fig.suptitle(f"Element condition over {len(years)} years · {shown} ({meta['level']} level)",
-                 x=0.01, ha="left", fontsize=12, color=INK, fontweight="semibold")
+                 x=0.01, ha="left", fontsize=12, color=INK, fontweight="bold")
     if len(bridges) < n_simulated or trimmed:
         note = [f"ranked by {RANKINGS[rank_by]}; worst bridge at the top"]
         if trimmed:

@@ -50,12 +50,12 @@ def rollout(env, seed=0, max_steps=None):
 # ----------------------------------------------------------------------------- API / packaging
 
 def test_version():
-    assert InfrastructuresPlanner.__version__ == "2.0.0"
+    assert InfrastructuresPlanner.__version__ == "3.0.0"
 
 
-@pytest.mark.parametrize("env_id,level", [("InfraPlanner-v2", 0), ("InfraPlanner-Element-v2", 0),
-                                          ("InfraPlanner-Category-v2", 1), ("InfraPlanner-Bridge-v2", 2),
-                                          ("InfraPlanner-Network-v2", 3)])
+@pytest.mark.parametrize("env_id,level", [("InfraPlanner-v3", 0), ("InfraPlanner-Element-v3", 0),
+                                          ("InfraPlanner-Category-v3", 1), ("InfraPlanner-Bridge-v3", 2),
+                                          ("InfraPlanner-Network-v3", 3)])
 def test_registered_ids(env_id, level):
     env = gym.make(env_id)
     assert env.unwrapped.infra_lvl == level
@@ -438,3 +438,84 @@ def test_later_bridge_with_larger_categories():
         env = InfraPlannerEnv(infra_lvl=level, params=params, total_years=6)
         observations, rewards, *_ = rollout(env)
         assert np.all(np.isfinite(rewards))
+
+
+# ----------------------------------------------------------------------------- intervention model and estimator (3.0.0)
+
+def test_estimated_effect_uses_the_covariance_of_the_action():
+    iv = InfraPlannerEnv().interventions
+    params = InfraParameters()
+    for a in (1, 2, 3):
+        mu, sigma, _ = iv.estimated_effect(0, a)
+        tabulated = params.int_var[a - 1]
+        np.testing.assert_allclose(sigma, (tabulated + tabulated.T) / 2)
+        assert np.all(np.linalg.eigvalsh(sigma) > 0)                     # a valid covariance
+        mu_scaled, sigma_scaled, _ = iv.estimated_effect(0, a, alpha=(0.5, 0.2))
+        D = np.diag([0.5, 0.2, 1.0])
+        np.testing.assert_allclose(mu_scaled, D @ mu)
+        np.testing.assert_allclose(sigma_scaled, D @ sigma @ D)
+
+
+def test_effectiveness_depends_on_the_years_since_the_last_application():
+    env = InfraPlannerEnv()
+    env.reset(seed=0)
+    iv = env.interventions
+    iv.reset()
+    assert iv.effectiveness(0, 0, 0, 2) == (1.0, 1.0)                     # first application
+    assert iv.effectiveness(0, 0, 0, 4) == (1.0, 1.0)                     # replacement
+    iv.record_history(0, 0, 0, 2)                                        # action 2 applied this year
+    condition_curve, speed_curve = iv.CDF[0, 1][0], iv.CDF[0, 4][0]
+    for years in range(1, 16):                                           # half-year steps: 2 points per year
+        assert iv.effectiveness(0, 0, 0, 2) == (condition_curve[2 * years], speed_curve[2 * years])
+        iv.record_history(0, 0, 0, 0)                                    # one more year without maintenance
+    assert iv.effectiveness(0, 0, 0, 1) == (1.0, 1.0)                     # other actions are unaffected
+
+
+def test_service_life_step_parameter():
+    env = InfraPlannerEnv(params=InfraParameters(service_life_step=1.0))
+    env.reset(seed=0)
+    iv = env.interventions
+    iv.reset()
+    iv.record_history(0, 0, 0, 2)
+    for _ in range(3):
+        iv.record_history(0, 0, 0, 0)
+    assert iv.effectiveness(0, 0, 0, 2)[0] == iv.CDF[0, 1][0][4]          # 4 years, yearly points
+    with pytest.raises(ValueError):
+        InfraParameters(service_life_step=0)
+
+
+def test_true_and_estimated_effects_share_the_effectiveness(monkeypatch):
+    env = InfraPlannerEnv(infra_lvl=1)
+    env.reset(seed=0)
+    iv = env.interventions
+    seen_true, seen_estimated = [], []
+    sample_true, estimate = iv.sample_true_effect, iv.estimated_effect
+    monkeypatch.setattr(iv, "sample_true_effect",
+                        lambda rng, c, a, alpha: (seen_true.append(alpha), sample_true(rng, c, a, alpha))[1])
+    monkeypatch.setattr(iv, "estimated_effect",
+                        lambda c, a, alpha: (seen_estimated.append((a, alpha)), estimate(c, a, alpha))[1])
+    for _ in range(20):
+        env.step(np.array([1.0], dtype=np.float32))
+    assert seen_true and [alpha for a, alpha in seen_estimated if 0 < a < 4] == seen_true
+    assert any(alpha != (1.0, 1.0) for alpha in seen_true)              # repeated maintenance is less effective
+
+
+def test_history_is_recorded_in_deterministic_mode():
+    env = InfraPlannerEnv(infra_lvl=1, deterministic_model=True)
+    env.reset(seed=0)
+    for _ in range(5):
+        env.step(np.array([1.0], dtype=np.float32))
+    history = env.interventions.history[0, 0, :env.network[0, 0], 1:4]
+    assert np.any(history < env.total_years)
+
+
+def test_speed_constraint_bound_is_local_to_each_update():
+    env = InfraPlannerEnv(infra_lvl=2)
+    valid = np.arange(env.network.max()) < env.network[0][:, None]
+    for seed in range(3):
+        obs, _ = env.reset(seed=seed)
+        done = False
+        while not done:
+            obs, _, _, done, _ = env.step(env.expert_action(obs))
+            assert env.deterioration.e_Var[0][valid][:, 1, 1].min() > 1e-6     # no collapsed speed variance
+        np.testing.assert_array_equal(env.deterioration.SC.d, [-50.0, 0.0])   # default bounds untouched

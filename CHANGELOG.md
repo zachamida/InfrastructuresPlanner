@@ -2,6 +2,46 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
+## [3.0.0] - 2026-11-28
+
+Version 3 fixes the intervention model and the state estimator. These fixes change the simulated dynamics,
+so results are **not comparable** with 2.0.0. Use `v2.0.0` to reproduce results produced with version 2.
+
+### Breaking changes
+- Environment IDs are now `InfraPlanner-v3`, `InfraPlanner-Element-v3`, `InfraPlanner-Category-v3`,
+  `InfraPlanner-Bridge-v3` and `InfraPlanner-Network-v3`. The `-v2` IDs belong to the 2.0.0 dynamics.
+- `InterventionModel.sample_true_effect(rng, c, action, alpha)` and `estimated_effect(c, action, alpha)` take
+  the effectiveness explicitly, computed by the new `InterventionModel.effectiveness(b, c, e, action)`.
+  The `alpha1` and `alpha2` attributes are removed.
+
+### Fixed
+- **Effectiveness of repeated maintenance.** The service-life curves were indexed by twice the calendar year
+  of the last application instead of the time elapsed since it. Repeating an action a few years later
+  therefore still had its full effect: a median effectiveness of 1.00 after a median of 3 years. The index
+  now uses the years elapsed since the last application, counting the current year.
+- **Effectiveness reused across elements.** The effectiveness factor was not reset when an element received
+  an action for the first time. The estimator then used a factor left over from another element (63% of
+  first applications under the built-in expert). The same factor now scales the true and the estimated
+  effect of each intervention, and a first application has full effect.
+- **Covariance of the estimated intervention effect.** The estimator used a row of the first covariance
+  matrix as the variances, which included a negative variance. It now uses the covariance matrix of the
+  applied action (symmetrised), scaled by the effectiveness.
+- **Deterministic mode.** The intervention history was only updated when the state was estimated, so
+  effectiveness decay never applied with `deterministic_model=True`. The history is now updated in both
+  modes; `deterministic_model` only changes what the agent observes.
+- **Speed constraint shared between elements.** After a maintenance action, the lower bound of the speed
+  truncation (the element's previous speed) was stored on a constraint object shared by every element and
+  never reset. 41% of the filter updates ran under another element's bound, and 3% of the speed variances
+  collapsed to near zero. The bound now applies only to the maintained element, in that update.
+- Figure titles no longer trigger a matplotlib font warning (semibold is not available in the default font).
+
+With the built-in expert at the bridge level (40 episodes), the share of years in which the true speed lies
+inside the estimate's 95% interval rises from 63% to 92%, and from 75% to 86% for the condition.
+
+### Added
+- `InfraParameters.service_life_step`: years between two points of the service-life curves (0.5, the value
+  assumed since version 1).
+
 ## [2.0.0] - 2026-11-28
 
 Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulation bugs, so results are

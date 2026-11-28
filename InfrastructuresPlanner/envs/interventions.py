@@ -2,11 +2,14 @@
 
 Actions: 0 do nothing, 1-3 maintenance of increasing intensity, 4 replacement.
 
-* The **true effect** of a maintenance action (used to simulate the true state) is drawn from
-  ``int_true``/``int_true_var``. Its magnitude decays with the time since the same action was last
-  applied, following the service-life CDFs in ``data/service_life.mat``.
-* The **estimated effect** (used by the Kalman filter) is ``int_Ex``/``int_var``/``int_Q``, scaled by the
-  same effectiveness factors.
+* The **effectiveness** of a maintenance action depends on the time since the same action was last
+  applied to the element: right after an intervention, repeating it brings little; once its effect has
+  worn off, repeating it brings the full effect. It is read from the service-life CDFs in
+  ``data/service_life.mat`` (one curve per action for the condition and one for the speed, sampled every
+  ``InfraParameters.service_life_step`` years).
+* The **true effect** (used to simulate the true state) is drawn from ``int_true``/``int_true_var``; the
+  **estimated effect** (used by the Kalman filter) is ``int_Ex``/``int_var``/``int_Q``. Both are scaled by
+  the same effectiveness.
 * The module tracks, per element, the years since each action was applied (``history``), the number of
   times each action was applied (``counts``), and the years since the last intervention (``act_timer``).
 """
@@ -28,17 +31,19 @@ class InterventionModel:
         self.int_true = np.asarray(params.int_true)
         self.int_true_var = np.asarray(params.int_true_var)
         self.int_Ex = np.asarray(params.int_Ex)
-        self.int_var = np.asarray(params.int_var)
+        # covariance of the estimated effect of each maintenance action (symmetrised: a covariance matrix
+        # must be symmetric, and the tabulated values differ in the last decimal for action 3)
+        int_var = np.asarray(params.int_var)
+        self.int_var = (int_var + np.swapaxes(int_var, 1, 2)) / 2
         self.int_Q = np.asarray(params.int_Q)
         self.CDF = sio.loadmat(os.path.join(DATA_DIR, 'service_life.mat'))['CDF']
+        self.service_life_step = params.service_life_step
         n_b, n_c = params.network.shape
         self.shape = (n_b, n_c, int(params.network.max()), N_ACTIONS)
 
     def reset(self):
         self.history = self.total_years * np.ones(self.shape)   # years since each action (capped)
         self.counts = np.zeros(self.shape)                       # number of times each action was applied
-        self.alpha1 = 1   # effectiveness factor on the condition
-        self.alpha2 = 1   # effectiveness factor on the speed
         self.act_timer = 0
         self.act_timer_on = 1
 
@@ -46,29 +51,37 @@ class InterventionModel:
         self.act_timer_on = 1
 
     # ------------------------------------------------------------------ effects
-    def sample_true_effect(self, rng, b, c, e, action, current_year):
-        """True effect [condition, speed, acceleration] of a maintenance action (1-3) on element (b, c, e)."""
-        true_mu = copy.copy(self.int_true[c][action - 1, :])
-        true_Sigma = np.diag(self.int_true_var[action - 1, :])
-        # the effectiveness decays with the time since the same intervention
-        if self.history[b, c, e, action] != self.total_years:
-            ind_year = (current_year - self.history[b, c, e, action]) * 2
-            ind_year = min(ind_year, self.CDF[0, action - 1].size - 1)
-            self.alpha1 = self.CDF[0, action - 1][0, int(ind_year)]
-            self.alpha2 = self.CDF[0, action + 2][0, int(ind_year)]
-            true_mu[0], true_Sigma[0, 0] = true_mu[0] * self.alpha1, true_Sigma[0, 0] * self.alpha1 ** 2
-            true_mu[1], true_Sigma[1, 1] = true_mu[1] * self.alpha2, true_Sigma[1, 1] * self.alpha2 ** 2
-        # true_Sigma is diagonal
-        return true_mu + np.sqrt(np.diag(true_Sigma)) * rng.standard_normal(3)
+    def effectiveness(self, b, c, e, action):
+        """(condition, speed) share of the effect of ``action`` on element (b, c, e), from the years since
+        the same action was last applied. 1 for a first application and for actions 0 and 4."""
+        if not 0 < action < 4:
+            return 1.0, 1.0
+        # ``history`` holds the years since the action as of the element's previous update; one more
+        # year has passed when the element is processed again
+        since = self.history[b, c, e, action]
+        if since >= self.total_years:          # never applied during the episode
+            return 1.0, 1.0
+        years = since + 1
+        alphas = []
+        for curve in (self.CDF[0, action - 1][0], self.CDF[0, action + 2][0]):   # condition, speed
+            alphas.append(float(curve[min(int(round(years / self.service_life_step)), curve.size - 1)]))
+        return tuple(alphas)
 
-    def estimated_effect(self, c, action):
+    def sample_true_effect(self, rng, c, action, alpha=(1.0, 1.0)):
+        """True effect [condition, speed, acceleration] of a maintenance action (1-3) on an element of
+        category ``c``, with effectiveness ``alpha`` = (condition, speed)."""
+        true_mu = copy.copy(self.int_true[c][action - 1, :])
+        true_std = np.sqrt(self.int_true_var[action - 1, :])
+        scale = np.array([alpha[0], alpha[1], 1.0])
+        return true_mu * scale + true_std * scale * rng.standard_normal(3)
+
+    def estimated_effect(self, c, action, alpha=(1.0, 1.0)):
         """(mean, covariance, process noise) of the intervention effect assumed by the estimator."""
         if action == 0 or action == 4:
             return np.zeros(3), np.zeros([3, 3]), np.zeros([6, 6])
-        int_mu = copy.copy(self.int_Ex[c][action - 1])
-        int_Sigma = copy.copy(np.diag(self.int_var[0][action - 1]))
-        int_mu[0], int_Sigma[0, 0] = int_mu[0] * self.alpha1, int_Sigma[0, 0] * self.alpha1 ** 2
-        int_mu[1], int_Sigma[1, 1] = int_mu[1] * self.alpha2, int_Sigma[1, 1] * self.alpha2 ** 2
+        D = np.diag([alpha[0], alpha[1], 1.0])
+        int_mu = D @ self.int_Ex[c][action - 1]
+        int_Sigma = D @ self.int_var[action - 1] @ D
         return int_mu, int_Sigma, self.int_Q[action - 1]
 
     # ------------------------------------------------------------------ bookkeeping
