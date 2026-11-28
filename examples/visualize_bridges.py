@@ -12,9 +12,12 @@ if __name__ == "__main__":
     parser.add_argument("--level", type=int, default=3, help="0: element, 1: category, 2: bridge, 3: network")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", default="figures", help="directory of the saved figures")
+    parser.add_argument("--animate", action="store_true", help="also save the layered heatmap of each bridge as a GIF")
+    parser.add_argument("--live", action="store_true", help="show the layered heatmap live (needs a display)")
     args = parser.parse_args()
 
-    env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=args.level), save_dir=args.out)
+    env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=args.level), save_dir=args.out,
+                             save_animations=args.animate, live=args.live)
     obs, _ = env.reset(seed=args.seed)
     done = False
     while not done:
