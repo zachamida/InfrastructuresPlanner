@@ -123,6 +123,42 @@ params = InfraParameters(network=[[2, 2, 3, 2, 4, 3],
 env = InfraPlannerEnv(infra_lvl=3, params=params)
 ```
 
+### Visualizing the health of the bridges
+
+Wrap the environment with `RecordBridgeHealth` to record, every year, the state of every structural element
+(estimated and true condition, uncertainty, inspections and interventions). To switch it off, remove the
+wrapper (or set `env.enabled = False`). Recording is cheap (~20 µs per year for the default network); only
+drawing costs time (~0.5 s per figure), and figures are only drawn on request.
+
+```python
+from InfrastructuresPlanner.envs import InfraPlannerEnv, RecordBridgeHealth
+
+env = RecordBridgeHealth(InfraPlannerEnv(infra_lvl=3))
+obs, info = env.reset(seed=0)
+done = False
+while not done:
+    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+    done = terminated or truncated
+
+env.plot(bridge=0).savefig("bridge-1.png", dpi=150)     # dashboard of one bridge
+env.plot(bridge=1, quantity="speed")                    # deterioration speed instead of condition
+env.plot_network().savefig("network.png", dpi=150)      # heatmap of every element of every bridge
+env.history.save("episode.npz")                         # reload with HealthHistory.load(...)
+```
+
+The bridge dashboard shows the bridge against its structural categories, the interventions per year, and one
+panel per structural category with each element's estimated condition, its 95% interval, the true
+condition, the inspections and the interventions. Only the structures simulated at the chosen level are
+shown (one element, one category, one bridge, or every bridge at the network level).
+
+During training, record and save the figures of only some episodes:
+
+```python
+env = RecordBridgeHealth(env, save_dir="figures", episode_trigger=lambda episode: episode % 100 == 0)
+```
+
+`python examples/visualize_bridges.py --level 3` saves the figures of an episode run by the built-in expert.
+
 ### Code structure
 
 | Module (`InfrastructuresPlanner/envs/`) | Content |
@@ -135,7 +171,8 @@ env = InfraPlannerEnv(infra_lvl=3, params=params)
 | `rewards.py` | `RewardModel` (costs and penalties) and `BudgetModel` |
 | `metrics.py` | compatibility and criticality metrics reported in `info` |
 | `decision_makers.py`, `policy_networks.py` | rule-based experts and the pre-trained agents |
-| `rendering.py`, `evaluation.py` | plots and evaluation of the experts |
+| `visualization.py` | `RecordBridgeHealth` wrapper, `HealthHistory` and the per-bridge / network health plots |
+| `rendering.py`, `evaluation.py` | live rendering of the controlled structure and evaluation of the experts |
 | `utils.py` | numerical tools (condition-space transformation, Gaussian mixtures, PDF truncation) |
 
 ### Evaluating the built-in expert

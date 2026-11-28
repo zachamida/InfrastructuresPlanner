@@ -75,13 +75,21 @@ Version 2 is a breaking release: it moves to the Gymnasium API and fixes simulat
   observation is `[condition, speed, variability between bridges]` followed by `[condition, speed]` of each
   bridge. The reward adds a shutdown penalty per bridge, and the v1 bridge-reward bug (only the last category's
   reward was kept) and penalty-sign bug are fixed.
+- **Bridge health visualization** (`visualization.py`). The `RecordBridgeHealth` wrapper records, every year,
+  the estimated and true condition, uncertainty, inspections and interventions of every structural element.
+  It is off unless the environment is wrapped, can be switched with `enabled`, and records selected
+  episodes with `episode_trigger`. `plot_bridge_health` draws one dashboard per bridge (the bridge against
+  its categories, interventions per year, one panel per structural category) for the condition or the
+  deterioration speed. `plot_network_health` draws a heatmap of every element of every bridge.
+  `HealthHistory` can be saved to `.npz`, reloaded, or exported as a table (`to_columns`).
+- `InspectionModel` keeps the latest inspection of every element (`last_value`, `last_var`, `last_year`).
 - `InfraParameters` dataclass holding every model parameter, including the network topology, which can be
   customised through `InfraPlannerEnv(params=...)`.
 - `extended_obs=True` (element level): appends condition std, years since the last intervention, and years remaining.
 - `test_env()` returns a metrics dictionary and seeds episode `i` with `i` for reproducible evaluations.
 - Test suite (`pytest`) covering the Gymnasium API checker, seeding, observation bounds, truncation and regression
   tests for the fixes above.
-- `pyproject.toml` packaging with package data, and an optional `torch` extra.
+- `pyproject.toml` packaging with package data, and an optional `torch` extra. Requires matplotlib >= 3.7.
 
 ### Performance
 - About 2x faster steps. The condition-space transformation is vectorised (the v1 code built two `scipy.interp1d`
