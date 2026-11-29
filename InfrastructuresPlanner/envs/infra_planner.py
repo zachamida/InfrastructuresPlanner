@@ -12,9 +12,10 @@
     With ``discrete_actions=True`` every level uses Discrete(2) (0: do nothing, 1: let the expert decide).
 
     A goal set at a level is passed down the hierarchy network -> bridges -> structural categories ->
-    elements: the
-    sub-structures are visited from the worst to the best condition, each receives a share of the goal and
-    the goal is reduced by the improvement achieved, until it is met.
+    elements. A goal is a target for the mean condition of the structure: its condition at the start of the
+    year plus ``goal * 75``. The sub-structures are visited from the worst to the best condition, each
+    receives a share of the goal, and the remaining goal is the distance to the target (the improvement
+    achieved since the start of the year counts), until the target is reached.
 
     Episodes are truncated (``truncated=True``) after ``total_years`` years; the environment never
     terminates on its own.
@@ -301,7 +302,8 @@ class InfraPlannerEnv(gym.Env):
     def cat_action(self, goal):
         det = self.deterioration
         reward = 0
-        state = self.state_category_prep(goal, 1)
+        state = self.state_category_prep(goal, 1)       # start of the year: reference of the goal
+        latest = state.copy()                            # category state after the latest element
         new_goal = copy.copy(goal)
         n_e = self.network[self.cb, self.cc]
         self.ec = n_e   # a new inspection campaign starts for each category
@@ -317,11 +319,14 @@ class InfraPlannerEnv(gym.Env):
                 action = max(self.experts.agent_element_lvl(state_element, self.cc), 1)
             elem_reward = self.elem_action(action)[2]
             det.update_category(self.cb, self.cc)
-            reward += elem_reward + self.rewards.shutdown_penalty(self.cc, state)
+            reward += elem_reward + self.rewards.shutdown_penalty(self.cc, latest)
             state_one_elem_update, _ = det.category_state(self.cb, self.cc, self.deterministic_model,
                                                           variability=False)
+            # remaining goal: distance to the target (start of the year + goal * 75), as at the bridge and
+            # network levels. Up to 3.2.0 it was measured from the previous element's state, so only the
+            # last element's improvement counted and large categories never met their goal.
             new_goal = self.goal_transition(state, goal, state_one_elem_update)
-            state[0:len(state_one_elem_update)] = state_one_elem_update
+            latest[0:len(state_one_elem_update)] = state_one_elem_update
         if self.level == 'category':
             self._advance_year(reward)
         next_state = self.state_category_prep(goal, 0)

@@ -2,6 +2,34 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
+## [4.0.0] - 2026-11-29
+
+Version 4 fixes how a structural category's goal is shared among its elements. The fix changes the simulated
+dynamics at the bridge and network levels, so results are **not comparable** with 3.x. Use `v3.2.0` to
+reproduce results produced with version 3.
+
+### Breaking changes
+- Environment IDs are now `InfraPlanner-v4`, `InfraPlanner-Element-v4`, `InfraPlanner-Category-v4`,
+  `InfraPlanner-Bridge-v4` and `InfraPlanner-Network-v4`. The `-v3` IDs belong to the 3.x dynamics. The element
+  level is unchanged, since it does not use category goals; its IDs move to `-v4` with the others.
+
+### Fixed
+- **Goal of a structural category.** A category goal is a target for the mean condition of its elements: the
+  condition at the start of the year plus `goal x 75`. The elements are maintained from the worst to the best
+  until the target is reached. The remaining goal was measured from the state after the previous element,
+  instead of from the start of the year, so only the improvement of the last maintained element counted.
+  One element moves the mean of a large category very little, so these categories never reached their goal,
+  and every element was maintained once the category received a goal (805 of 806 elements in one year). The
+  remaining goal is now measured from the start of the year, as at the bridge and network levels.
+
+  With the built-in expert at the bridge level (100 years, 2 to 4 seeds), the maintenance rate stays between
+  0.05 and 0.07 interventions per element and year from 16 to 806 elements; it was 0.13 with 206 elements.
+  The return per element improves on large bridges (206 elements: -6.13 instead of -7.09). Small bridges
+  change little (16 elements: 0.059 instead of 0.058 maintenance actions per element and year, mean condition
+  73.4 instead of 74.0). Category-level runs on categories of two elements are unchanged, and the pre-trained
+  element-level agents are not affected.
+- The README images are regenerated with the 4.0.0 dynamics.
+
 ## [3.2.0] - 2026-11-29
 
 Bridges with hundreds of elements. The simulated dynamics are unchanged, so the environment IDs stay `-v3`.
