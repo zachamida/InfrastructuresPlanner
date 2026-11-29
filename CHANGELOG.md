@@ -2,6 +2,39 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
+## [3.2.0] - 2026-11-29
+
+Bridges with hundreds of elements. The simulated dynamics are unchanged, so the environment IDs stay `-v3`.
+
+### Fixed
+- **Layered heatmap of dense layers.** The cells had a fixed gap and outline, so layers with more than about
+  100 elements were drawn as thin stripes, or empty: the cells of a 400-element layer had a negative width.
+  Gaps and outlines now scale with the width of the cells.
+
+### Added
+- **Layered heatmap of bridges with hundreds of elements.** A lane with more elements than fit (65 at the
+  default width; `max_cells`) groups its consecutive elements into balanced cells, each showing the worst of
+  its elements, and the subtitle gives the number of elements per cell. In the layers whose elements cannot
+  all be labelled with their ID, the worst element is outlined and named next to the layer with its condition
+  (`mark_worst`), and the layer name gives its number of elements. Bridges whose elements all fit are drawn
+  exactly as in 3.1.0.
+- The README shows a viaduct with 806 elements (`docs/images/large-bridge-layers.png`, regenerated with
+  `python docs/make_large_bridge_figure.py`) and how to write large layouts in code.
+- `DeteriorationModel.max_cond_transformed()`, and `DeteriorationModel.category_state(..., variability=False)`.
+
+### Performance
+- About 2.5x faster simulation: a bridge with 806 elements takes 71 ms per simulated year instead of 149 ms,
+  and one with 206 elements 14 ms instead of 41 ms.
+  - The PDF truncation of the speed computes the truncated-normal moments in closed form (erf / erfcx)
+    instead of with `scipy.stats.truncnorm`. It is about 300x faster per call and more accurate in the tails:
+    against a 60-digit reference, the largest relative error of the variance is 5e-6, against 8e-4 for scipy.
+  - Constant matrices are built once, the transformed maximum condition is cached, and the check of an
+    element at the lowest condition no longer scans its whole category.
+
+  Results are unchanged up to floating-point rounding. Across the 48 reference trajectories (16
+  configurations x 3 seeds), observations, decisions and metrics are identical, rewards differ by at most
+  9e-15 and states by at most 3e-13.
+
 ## [3.1.0] - 2026-11-28
 
 Adds bridge layers, element IDs and the layered health heatmap. The simulation is unchanged (trajectories are

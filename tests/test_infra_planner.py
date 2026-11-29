@@ -7,7 +7,8 @@ from gymnasium.utils.env_checker import check_env
 import InfrastructuresPlanner
 from InfrastructuresPlanner.envs import CATEGORY_NAMES, InfraParameters, InfraPlannerEnv
 from InfrastructuresPlanner.envs import decision_makers
-from InfrastructuresPlanner.envs.utils import SpaceTransformation, StateConstraints
+from InfrastructuresPlanner.envs.utils import (SpaceTransformation, StateConstraints,
+                                               truncated_std_normal_moments)
 
 LEVELS = [0, 1, 2, 3]
 THREE_BRIDGES = InfraParameters(network=[[2, 2, 3, 2, 4, 3], [2, 2, 2, 2, 2, 2], [1, 1, 1, 1, 1, 1]])
@@ -50,7 +51,7 @@ def rollout(env, seed=0, max_steps=None):
 # ----------------------------------------------------------------------------- API / packaging
 
 def test_version():
-    assert InfrastructuresPlanner.__version__ == "3.1.0"
+    assert InfrastructuresPlanner.__version__ == "3.2.0"
 
 
 @pytest.mark.parametrize("env_id,level", [("InfraPlanner-v3", 0), ("InfraPlanner-Element-v3", 0),
@@ -276,6 +277,33 @@ def test_state_constraints_stable(speed_mean):
     assert np.all(np.isfinite(mu_new)) and np.all(np.isfinite(var_new))
     assert sc.d[0] - 1e-9 <= mu_new[1] <= sc.d[1] + 1e-9
     assert np.all(np.linalg.eigvalsh(var_new) >= -1e-12)
+
+
+def test_truncated_normal_moments():
+    from scipy.stats import truncnorm
+    for a, b in [(-3.0, 1.0), (-0.5, 0.5), (0.2, 2.5), (-6.0, -1.0), (1.0, np.inf), (-np.inf, 0.3), (-300.0, 1.7)]:
+        mean, var = truncated_std_normal_moments(a, b)
+        ref_mean, ref_var = truncnorm.stats(a, b, moments="mv")
+        np.testing.assert_allclose([mean, var], [ref_mean, ref_var], rtol=1e-12, atol=1e-15)
+    assert truncated_std_normal_moments(-np.inf, np.inf) == pytest.approx((0.0, 1.0))
+    assert truncated_std_normal_moments(0.0, np.inf) == pytest.approx((np.sqrt(2 / np.pi), 1 - 2 / np.pi))
+    # far tail, where the textbook expressions fail (reference: 50-digit arithmetic)
+    mean, var = truncated_std_normal_moments(40.0, np.inf)
+    assert mean == pytest.approx(40.024968847207263723, rel=1e-13)
+    assert var == pytest.approx(0.0006226683785913887735, rel=1e-6)
+    assert truncated_std_normal_moments(-np.inf, -40.0)[0] == pytest.approx(-mean, rel=1e-15)   # mirror
+    assert truncated_std_normal_moments(2.0, 2.0005) == pytest.approx((2.00025, 0.0005 ** 2 / 12))  # ~uniform
+
+
+def test_max_condition_cache():
+    env = InfraPlannerEnv(infra_lvl=0, total_years=30)
+    env.reset(seed=0)
+    det = env.deterioration
+    for action in (0, 0, 4, 0, 2, 0):                       # the max. condition decays, a replacement resets it
+        env.step(action)
+        assert det.max_cond_transformed() == det.ST.original_to_transformed(det.max_cond)[0]
+    state, variability = det.category_state(0, 0, False, variability=False)
+    assert variability is None and np.all(state == det.category_state(0, 0, False)[0])
 
 
 # ----------------------------------------------------------------------------- experts, agents, rendering

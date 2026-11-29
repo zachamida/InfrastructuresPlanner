@@ -1,7 +1,7 @@
 """InfraPlanner: RL environment for planning interventions on transportation infrastructure."""
 from gymnasium.envs.registration import register
 
-__version__ = "3.1.0"
+__version__ = "3.2.0"
 
 _ENTRY_POINT = "InfrastructuresPlanner.envs:InfraPlannerEnv"
 

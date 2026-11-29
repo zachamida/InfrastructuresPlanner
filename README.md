@@ -19,7 +19,8 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **3.1.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bridge layers, element IDs and the layered health heatmap; same dynamics and environment IDs (`InfraPlanner-*-v3`) as 3.0.0. Git tag `v3.1.0`. |
+| **3.2.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Bridges with hundreds of elements: grouped layered heatmap, about 2.5x faster simulation; same dynamics and environment IDs (`InfraPlanner-*-v3`) as 3.0.0. Git tag `v3.2.0`. |
+| **3.1.0** | Gymnasium | Bridge layers, element IDs and the layered health heatmap; environment IDs `InfraPlanner-*-v3`. Git tag `v3.1.0`. |
 | **3.0.0** | Gymnasium | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
 | **2.0.0** | Gymnasium | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
@@ -42,7 +43,7 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 Install the latest release:
 
 ```bash
-pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.1.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v3.2.0"
 ```
 
 Or clone the repo and install the package in editable mode:
@@ -223,6 +224,33 @@ env.animate_layers(bridge=0, save_path="bridge-1.gif")  # replay (.gif, .html; .
 The live window needs an interactive matplotlib backend (a desktop session, or `%matplotlib widget` in
 Jupyter); it costs about 25 ms per refresh and can be thinned with `live_every`. In a notebook,
 `HTML(env.animate_layers(0).to_jshtml())` shows an interactive player.
+
+### Bridges with hundreds of elements
+
+Every level runs with large structures. The simulation time grows linearly with the number of elements:
+on a laptop, a bridge with 806 elements takes about 0.07 s per simulated year (7 s for a 100-year episode).
+Write large layouts in code, e.g. a viaduct with 100 spans, four girder lines and guardrails on both sides:
+
+```python
+spans = 100
+layout = {
+    "Beams": [(f"BM-S{s + 1:03d}-G{g + 1}", s / spans, (s + 1) / spans, g)          # lane g: girder line g
+              for g in range(4) for s in range(spans)],
+    "Guardrail": [(f"GR-{side}{s + 1:03d}", s / spans, (s + 1) / spans, lane)
+                  for lane, side in enumerate("LR") for s in range(spans)],
+}
+params = InfraParameters(network=[[400, 2, 100, 200, 4, 100]], element_layout=layout)
+```
+
+The figures stay readable. The dashboards and the network heatmap show the 10 worst elements and bridges.
+When a lane of the layered heatmap has more elements than fit (65 at the default width, `max_cells`), its
+consecutive elements are grouped into cells that each show their worst element. In the layers whose elements
+cannot all be labelled, the worst element is outlined and named, with its condition, next to the layer
+(`mark_worst`):
+
+![Layered health heatmap of a viaduct with 806 elements: girders in four lanes and guardrails in two, grouped two elements per cell, with the worst element of each layer outlined and named next to the layer](docs/images/large-bridge-layers.png)
+
+*Regenerate it with `python docs/make_large_bridge_figure.py`.*
 
 ### Code structure
 

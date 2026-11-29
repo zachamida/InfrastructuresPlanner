@@ -45,6 +45,12 @@ class DeteriorationModel:
                             [(dt ** 3) / 6, (dt ** 2) / 2, dt]])
         self.Q_cat = [self.ssm[j][1][0, 0] ** 2 * Q_shape for j in range(self.n_c)]
         self.Q_chol_cat = [np.linalg.cholesky(Q) for Q in self.Q_cat]
+        self.Q_block_cat = [sp.block_diag(Q, np.zeros([3, 3])) for Q in self.Q_cat]   # noise of the 6-dim estimate
+        # transition of the estimated state [kinematic state, intervention effect], without / with the
+        # intervention effect added to the kinematic state
+        self.Am_no_int = sp.block_diag(self.A, np.eye(3))
+        self.Am_int = self.Am_no_int.copy()
+        self.Am_int[0:3, 3:6] = np.eye(3)
         self.regression = RegressionModel()
 
         # condition-space transformation and its limits
@@ -59,8 +65,8 @@ class DeteriorationModel:
     def reset(self):
         shape_c = (self.n_b, self.n_c)
         self.max_cond = np.array(float(self.params.max_condition))   # dynamic max. condition
+        self._max_cond_key = None                                     # cache of max_cond_transformed()
         self.SC = StateConstraints()
-        self.Am = sp.block_diag(self.A, np.eye(3))
         # aggregated true states
         self.c_cs = np.empty(shape_c + (3,))
         self.b_cs = np.empty((self.n_b, 3))
@@ -116,6 +122,15 @@ class DeteriorationModel:
     def advance_year(self):
         self.max_cond = self.max_cond_decay * self.max_cond
 
+    def max_cond_transformed(self):
+        """Current max. condition on the transformed scale (cached: it changes once a year and when an
+        element is replaced, but is needed at every element update)."""
+        key = float(self.max_cond)
+        if key != self._max_cond_key:
+            self._max_cond_key = key
+            self._max_cond_tr, _ = self.ST.original_to_transformed(self.max_cond)
+        return self._max_cond_tr
+
     # ================================================================== true state
     def _propagate(self, rng, state, c, int_noise):
         process_noise = self.Q_chol_cat[c] @ rng.standard_normal(3)
@@ -126,12 +141,14 @@ class DeteriorationModel:
         ``int_noise`` is the sampled true effect of a maintenance action (ignored for actions 0 and 4)."""
         cs = self.cs
         if action == 0:  # do nothing
-            n_e = self.network[b, c]
-            cond_1 = cs[b, c, 0:n_e, 0] <= self.min_cond_tr
-            if n_e < self.n_e_max:
-                check_1 = cs[b, c, :, 0] != 0
-                cond_1 = np.concatenate((cond_1, check_1[n_e:]))
-            if cond_1[e]:
+            if cs[b, c, e, 0] <= self.min_cond_tr:
+                # the element is at the lowest condition: every element of the category at or below it is
+                # set to it (the mask is only built in this rare case: it costs O(elements) per element)
+                n_e = self.network[b, c]
+                cond_1 = cs[b, c, 0:n_e, 0] <= self.min_cond_tr
+                if n_e < self.n_e_max:
+                    check_1 = cs[b, c, :, 0] != 0
+                    cond_1 = np.concatenate((cond_1, check_1[n_e:]))
                 cs[b, c, cond_1, 0] = self.min_cond_tr
                 next_state = cs[b, c, e, :]
             else:
@@ -147,7 +164,7 @@ class DeteriorationModel:
                             next_state[2] = -next_state[2]
         elif action < 4:  # maintain
             next_state = self._propagate(rng, cs[b, c, e, :], c, int_noise)
-            max_cond, _ = self.ST.original_to_transformed(self.max_cond)
+            max_cond = self.max_cond_transformed()
             if next_state[0] > 0.99 * max_cond:
                 next_state[0] = 0.99 * max_cond
             if next_state[1] > 0:
@@ -156,7 +173,7 @@ class DeteriorationModel:
                 next_state[2] = cs[b, c, e, 2]
         else:  # replace
             self.max_cond = copy.copy(self.max_cond_original)
-            max_cond, _ = self.ST.original_to_transformed(self.max_cond)
+            max_cond = self.max_cond_transformed()
             next_state = np.array([max_cond, -0.1, -0.001])
         cs[b, c, e, :] = next_state
 
@@ -167,16 +184,16 @@ class DeteriorationModel:
         variance ``obs_var`` (if not NaN) and PDF truncation of the deterioration speed."""
         mu = copy.copy(self.e_Ex[b, c, e, :])
         var = copy.copy(self.e_Var[b, c, e, :, :])
-        self.Am[0:3, 3:6] = np.zeros([3, 3]) if action in (0, 4) else np.eye(3)
-        all_noise = sp.block_diag(self.Q_cat[c], np.zeros([3, 3])) + Q_int
+        Am = self.Am_no_int if action in (0, 4) else self.Am_int
+        all_noise = self.Q_block_cat[c] + Q_int
         mu[3:6] = int_mu
         var[3:6, 3:6] = int_Sigma
         if action != 4:
-            mu_pred = self.Am @ mu
-            var_pred = self.Am @ var @ self.Am.T + all_noise
+            mu_pred = Am @ mu
+            var_pred = Am @ var @ Am.T + all_noise
         else:
             self.max_cond = copy.copy(self.max_cond_original)
-            max_cond, _ = self.ST.original_to_transformed(self.max_cond)
+            max_cond = self.max_cond_transformed()
             mu_pred = np.array([max_cond, -0.1, -0.001, 0, 0, 0])
             var_pred = np.diag([1, 0.025 ** 2, 0.0025 ** 2, 0, 0, 0])
         # update with the inspection data
@@ -199,7 +216,7 @@ class DeteriorationModel:
                 mu_pred[1] = -1e-2
                 mu_pred[2] = -1e-4
         # bound the condition to [min_cond, max_cond]
-        max_cond, _ = self.ST.original_to_transformed(self.max_cond)
+        max_cond = self.max_cond_transformed()
         mu_pred[0] = np.clip(mu_pred[0], self.min_cond_tr, max_cond)
         if mu_pred[1] == -np.inf:
             mu_pred[1] = mu[1]
@@ -239,14 +256,13 @@ class DeteriorationModel:
         src = self.cs if deterministic else self.e_Ex
         return self.to_original(copy.deepcopy(src[b, c, e, 0:2]))
 
-    def category_state(self, b, c, deterministic):
-        """([condition, speed], variability between the elements of the category)."""
+    def category_state(self, b, c, deterministic, variability=True):
+        """([condition, speed], variability between the elements of the category). With
+        ``variability=False`` the variability (O(elements)) is not computed and None is returned instead."""
         n_e = self.network[b, c]
-        if deterministic:
-            state_tr, variability = self.c_cs[b, c, 0:2], np.std(self.cs[b, c, 0:n_e, 0])
-        else:
-            state_tr, variability = self.c_Ex[b, c, 0:2], np.std(self.e_Ex[b, c, 0:n_e, 0])
-        return self.to_original(copy.deepcopy(state_tr)), variability
+        src, state_tr = (self.cs, self.c_cs[b, c, 0:2]) if deterministic else (self.e_Ex, self.c_Ex[b, c, 0:2])
+        spread = np.std(src[b, c, 0:n_e, 0]) if variability else None
+        return self.to_original(copy.deepcopy(state_tr)), spread
 
     def bridge_state(self, b, deterministic):
         """([condition, speed], variability between the structural categories of the bridge)."""

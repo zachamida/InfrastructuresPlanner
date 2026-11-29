@@ -166,3 +166,65 @@ def test_wrapper_layers_live_and_saved_animations(tmp_path):
     assert env.history.recorded.sum() == 5
     assert isinstance(env.plot_layers(0), Figure)
     assert (tmp_path / "bridge-health-episode-0-bridge-1-layers.gif").exists()
+
+
+# ----------------------------------------------------------------------------- bridges with hundreds of elements
+
+@pytest.fixture(scope="module")
+def large_run():
+    guardrail = [(f"GR-{side}{k + 1:03d}", k / 100, (k + 1) / 100, lane) for lane, side in enumerate("LR")
+                 for k in range(100)]                                         # left and right, 100 segments each
+    params = InfraParameters(network=[[400, 2, 100, 200, 4, 100]], element_layout={"Guardrail": guardrail})
+    return run_episode(RecordBridgeHealth(InfraPlannerEnv(infra_lvl=2, total_years=4, params=params)))
+
+
+def test_dense_layers_group_elements(large_run):
+    history = large_run.history
+    view = BridgeLayerView(history, 0)
+    view.update(4)
+    beams, guardrail = CATEGORY_NAMES.index("Beams"), CATEGORY_NAMES.index("Guardrail")
+    members = sorted((c, e) for c, group in view.members for e in group)        # each element in one cell
+    assert members == sorted((c, e) for c in range(6) for e in range(history.network[0, c]))
+    assert sum(c == beams for c, _ in view.members) <= view.max_cells
+    assert sum(c == guardrail for c, _ in view.members) <= 2 * view.max_cells   # two lanes
+    assert all(bounds[2] > 0 for bounds in view.cell_bounds)
+    sizes = [len(group) for c, group in view.members if c == beams]
+    assert max(sizes) > 1 and max(sizes) - min(sizes) <= 1                      # balanced groups
+    condition = history.condition_at(4, 0)
+    for value, (c, group) in zip(view.cells.get_array(), view.members):         # each cell: its worst element
+        assert value == pytest.approx(min(condition[c, e] for e in group))
+    assert f"Beams {min(sizes)}-{max(sizes)}" in view.ax.get_title(loc="left")
+
+
+def test_worst_element_is_outlined_and_named(large_run):
+    history = large_run.history
+    view = BridgeLayerView(history, 0)
+    view.update(4)
+    condition = history.condition_at(4, 0)
+    slabs = CATEGORY_NAMES.index("Slabs")
+    worst = int(np.argmin(condition[slabs, :100]))
+    marker = view.worst[slabs]
+    assert marker.text.get_text() == f"worst {history.layout.id(0, slabs, worst)} · {condition[slabs, worst]:.0f}"
+    cell = next(i for i, (c, group) in enumerate(view.members) if c == slabs and worst in group)
+    np.testing.assert_allclose(marker.outline.get_bbox().bounds, view.cell_bounds[cell])
+    assert CATEGORY_NAMES.index("Front Wall") not in view.worst                # every front wall is labelled
+    labels = [t.get_text() for t in view.ax.get_yticklabels()]
+    assert "Slabs (100)" in labels and "Front Wall" in labels
+
+
+def test_layer_view_options(large_run, bridge_run):
+    history = large_run.history
+    every = BridgeLayerView(history, 0, max_cells=None, timeline=False)
+    assert len(every.members) == history.network[0].sum() and all(b[2] > 0 for b in every.cell_bounds)
+    assert BridgeLayerView(bridge_run.history, 0).worst == {}                   # small bridge: all labelled
+    assert len(BridgeLayerView(bridge_run.history, 0, mark_worst=True).worst) == 6
+    assert BridgeLayerView(history, 0, mark_worst=False).worst == {}
+    with pytest.raises(ValueError):
+        BridgeLayerView(history, 0, max_cells=0)
+    with pytest.raises(ValueError):
+        BridgeLayerView(history, 0, mark_worst="yes")
+
+
+def test_large_bridge_animation(large_run, tmp_path):
+    animate_bridge_layers(large_run.history, 0, save_path=tmp_path / "large.gif", fps=10, dpi=40)
+    assert (tmp_path / "large.gif").stat().st_size > 0
