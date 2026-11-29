@@ -318,7 +318,8 @@ class InfraPlannerEnv(gym.Env):
             elem_reward = self.elem_action(action)[2]
             det.update_category(self.cb, self.cc)
             reward += elem_reward + self.rewards.shutdown_penalty(self.cc, state)
-            state_one_elem_update, _ = det.category_state(self.cb, self.cc, self.deterministic_model)
+            state_one_elem_update, _ = det.category_state(self.cb, self.cc, self.deterministic_model,
+                                                          variability=False)
             new_goal = self.goal_transition(state, goal, state_one_elem_update)
             state[0:len(state_one_elem_update)] = state_one_elem_update
         if self.level == 'category':
