@@ -19,11 +19,7 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **4.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fix to the sharing of a category goal among its elements; environment IDs `InfraPlanner-*-v4`. Results are not comparable with 3.x. Git tag `v4.0.0`. |
-| **3.2.0** | Gymnasium | Bridges with hundreds of elements: grouped layered heatmap, about 2.5x faster simulation; same dynamics and environment IDs (`InfraPlanner-*-v3`) as 3.0.0. Git tag `v3.2.0`. |
-| **3.1.0** | Gymnasium | Bridge layers, element IDs and the layered health heatmap; environment IDs `InfraPlanner-*-v3`. Git tag `v3.1.0`. |
-| **3.0.0** | Gymnasium | Fixes to the intervention model and the state estimator; environment IDs `InfraPlanner-*-v3`. Results are not comparable with 2.0.0. Git tag `v3.0.0`. |
-| **2.0.0** | Gymnasium | Bug fixes, network level, visualization; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
+| **2.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fixes to the simulation, the intervention model, the state estimator and the sharing of goals; network level; bridge health visualization and layered heatmap, including bridges with hundreds of elements; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
 
 The `release` branch holds the latest release and `dev` the ongoing development.
@@ -44,7 +40,7 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 Install the latest release:
 
 ```bash
-pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v4.0.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.0"
 ```
 
 Or clone the repo and install the package in editable mode:
@@ -55,15 +51,13 @@ cd InfrastructuresPlanner
 pip install -e .            # or: pip install -e ".[torch,test]"
 ```
 
-The examples below use the environment IDs of version 4 (`-v4`); with versions 3 and 2, use `-v3` and `-v2`.
-
 Create an environment:
 
 ```python
 import gymnasium as gym
 import InfrastructuresPlanner  # registers the environments
 
-env = gym.make("InfraPlanner-Bridge-v4")
+env = gym.make("InfraPlanner-Bridge-v2")
 obs, info = env.reset(seed=0)
 terminated = truncated = False
 while not (terminated or truncated):
@@ -82,10 +76,10 @@ env = InfraPlannerEnv(infra_lvl=0, selected_cat=5, include_budget=True, extended
 
 | ID | Level |
 |----|-------|
-| `InfraPlanner-v4`, `InfraPlanner-Element-v4` | element (`infra_lvl=0`) |
-| `InfraPlanner-Category-v4` | structural category (`infra_lvl=1`) |
-| `InfraPlanner-Bridge-v4` | bridge (`infra_lvl=2`) |
-| `InfraPlanner-Network-v4` | network of bridges (`infra_lvl=3`) |
+| `InfraPlanner-v2`, `InfraPlanner-Element-v2` | element (`infra_lvl=0`) |
+| `InfraPlanner-Category-v2` | structural category (`infra_lvl=1`) |
+| `InfraPlanner-Bridge-v2` | bridge (`infra_lvl=2`) |
+| `InfraPlanner-Network-v2` | network of bridges (`infra_lvl=3`) |
 
 Extra options can be passed through `gym.make(id, **kwargs)`.
 

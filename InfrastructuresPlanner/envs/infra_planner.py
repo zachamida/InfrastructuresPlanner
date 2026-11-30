@@ -323,7 +323,7 @@ class InfraPlannerEnv(gym.Env):
             state_one_elem_update, _ = det.category_state(self.cb, self.cc, self.deterministic_model,
                                                           variability=False)
             # remaining goal: distance to the target (start of the year + goal * 75), as at the bridge and
-            # network levels. Up to 3.2.0 it was measured from the previous element's state, so only the
+            # network levels. In v1 it was measured from the previous element's state, so only the
             # last element's improvement counted and large categories never met their goal.
             new_goal = self.goal_transition(state, goal, state_one_elem_update)
             latest[0:len(state_one_elem_update)] = state_one_elem_update
