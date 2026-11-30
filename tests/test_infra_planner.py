@@ -51,12 +51,12 @@ def rollout(env, seed=0, max_steps=None):
 # ----------------------------------------------------------------------------- API / packaging
 
 def test_version():
-    assert InfrastructuresPlanner.__version__ == "4.0.0"
+    assert InfrastructuresPlanner.__version__ == "2.0.0"
 
 
-@pytest.mark.parametrize("env_id,level", [("InfraPlanner-v4", 0), ("InfraPlanner-Element-v4", 0),
-                                          ("InfraPlanner-Category-v4", 1), ("InfraPlanner-Bridge-v4", 2),
-                                          ("InfraPlanner-Network-v4", 3)])
+@pytest.mark.parametrize("env_id,level", [("InfraPlanner-v2", 0), ("InfraPlanner-Element-v2", 0),
+                                          ("InfraPlanner-Category-v2", 1), ("InfraPlanner-Bridge-v2", 2),
+                                          ("InfraPlanner-Network-v2", 3)])
 def test_registered_ids(env_id, level):
     env = gym.make(env_id)
     assert env.unwrapped.infra_lvl == level
@@ -468,7 +468,7 @@ def test_later_bridge_with_larger_categories():
         assert np.all(np.isfinite(rewards))
 
 
-# ----------------------------------------------------------------------------- intervention model and estimator (3.0.0)
+# ----------------------------------------------------------------------------- intervention model and estimator
 
 def test_estimated_effect_uses_the_covariance_of_the_action():
     iv = InfraPlannerEnv().interventions
@@ -549,10 +549,10 @@ def test_speed_constraint_bound_is_local_to_each_update():
         np.testing.assert_array_equal(env.deterioration.SC.d, [-50.0, 0.0])   # default bounds untouched
 
 
-# ----------------------------------------------------------------------------- category goals (4.0.0)
+# ----------------------------------------------------------------------------- category goals
 
 def test_category_goal_counts_the_improvement_since_the_start_of_the_year():
-    # 200 beams, goal +3.75 points on their mean: up to 3.2.0 every beam was maintained, because only the
+    # 200 beams, goal +3.75 points on their mean: with the v1 rule every beam was maintained, because only the
     # improvement of the last maintained element was compared with the goal
     env = InfraPlannerEnv(infra_lvl=1, total_years=10, params=InfraParameters(network=[[200, 2, 3, 2, 4, 3]]))
     obs, _ = env.reset(seed=5)
@@ -572,4 +572,4 @@ def test_maintenance_rate_does_not_grow_with_bridge_size():
         return env.interventions.counts[0, ..., 1:4].sum() / np.sum(network) / years
     small = np.mean([rate([[2, 2, 3, 2, 4, 3]], s) for s in range(2)])
     large = np.mean([rate([[80, 2, 40, 40, 4, 40]], s) for s in range(2)])
-    assert large < 1.4 * small                                 # 3.2.0: ~2.2x
+    assert large < 1.4 * small                                 # v1 rule: ~2.2x
