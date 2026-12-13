@@ -106,7 +106,10 @@ class InfraPlannerEnv(gym.Env):
         # simulation modules
         self.deterioration = DeteriorationModel(self.params)
         self.interventions = InterventionModel(self.params, self.total_years)
-        self.inspections = InspectionModel(self.network)
+        low, high = self.params.inspection_interval
+        self.inspections = InspectionModel(self.network, n_inspectors=self.params.n_inspectors,
+                                           error_std_range=self.params.inspector_error_std,
+                                           frequency_range=(low, high + 1))   # integers() excludes the upper bound
         self.rewards = RewardModel(self.params, self.include_budget)
         self.budget = BudgetModel(self.total_years)
         self.metrics = PerformanceMetrics(self.params)

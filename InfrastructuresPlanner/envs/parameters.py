@@ -85,6 +85,14 @@ class InfraParameters:
     # effectiveness of repeating a maintenance action as a function of the time since it was last applied
     service_life_step: float = 0.5
 
+    # ------------------------------------------------------------------ inspections
+    # years between two inspection campaigns of a bridge (every bridge is also inspected in the first year):
+    # an integer, or an inclusive range (low, high) from which each bridge draws its own interval at reset
+    inspection_interval: object = 3
+    n_inspectors: int = 223                 # pool of synthetic inspectors, one drawn per inspection campaign
+    # range of the inspectors' error standard deviation, on the transformed condition scale
+    inspector_error_std: tuple = (1, 6)
+
     # ------------------------------------------------------------------ rewards
     shutdown_cond: float = 35
     shutdown_speed: float = -2
@@ -113,8 +121,27 @@ class InfraParameters:
             raise ValueError("every structural category needs at least one element")
         if self.service_life_step <= 0:
             raise ValueError("service_life_step must be positive")
+        self.inspection_interval = self._interval_range(self.inspection_interval)
+        if int(self.n_inspectors) != self.n_inspectors or self.n_inspectors < 3:
+            raise ValueError(f"n_inspectors must be an integer >= 3, got {self.n_inspectors}")
+        self.n_inspectors = int(self.n_inspectors)
+        low, high = (float(v) for v in self.inspector_error_std)
+        if not 0 < low <= high:
+            raise ValueError(f"inspector_error_std must be (low, high) with 0 < low <= high, got {self.inspector_error_std}")
+        self.inspector_error_std = (low, high)
         from InfrastructuresPlanner.envs.layout import BridgeLayout
         BridgeLayout(self.network, self.layer_order, self.element_layout)   # validates the layout
+
+    @staticmethod
+    def _interval_range(value):
+        """Inspection interval as an inclusive range (low, high) of whole years >= 1."""
+        values = np.atleast_1d(np.asarray(value, dtype=float))
+        if values.size == 1:
+            values = np.repeat(values, 2)
+        if values.size != 2 or np.any(values != np.round(values)) or values[0] < 1 or values[0] > values[1]:
+            raise ValueError("inspection_interval must be a whole number of years >= 1, or a range (low, high) of "
+                             f"whole years with 1 <= low <= high, got {value!r}")
+        return int(values[0]), int(values[1])
 
     @property
     def n_bridges(self):
