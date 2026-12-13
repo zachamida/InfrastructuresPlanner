@@ -51,7 +51,7 @@ def rollout(env, seed=0, max_steps=None):
 # ----------------------------------------------------------------------------- API / packaging
 
 def test_version():
-    assert InfrastructuresPlanner.__version__ == "2.0.0"
+    assert InfrastructuresPlanner.__version__ == "2.0.1"
 
 
 @pytest.mark.parametrize("env_id,level", [("InfraPlanner-v2", 0), ("InfraPlanner-Element-v2", 0),
@@ -431,6 +431,56 @@ def test_inspection_schedule():
         insp.inspect(rng, 0, 0, 0, 60.0, year, new_campaign=True)
         inspected = not np.isnan(insp.observation(0, 0)[0])
         assert inspected == (year == 1 or year % freq == 0)
+
+
+def _inspection_years(env, years=13):
+    """Years in which element (0, 0, 0) is inspected, with the schedule of ``env`` after reset."""
+    insp, rng = env.inspections, np.random.default_rng(0)
+    out = []
+    for year in range(1, years):
+        insp.inspect(rng, 0, 0, 0, 60.0, year, new_campaign=True)
+        if not np.isnan(insp.observation(0, 0)[0]):
+            out.append(year)
+    return out
+
+
+def test_default_inspection_interval_is_three_years():
+    params = InfraParameters()
+    assert params.inspection_interval == (3, 3)
+    env = InfraPlannerEnv(infra_lvl=3)
+    env.reset(seed=0)
+    assert np.all(env.inspections.inspection_frq == 3)
+    assert _inspection_years(env) == [1, 3, 6, 9, 12]
+
+
+def test_custom_inspection_interval():
+    env = InfraPlannerEnv(infra_lvl=2, params=InfraParameters(inspection_interval=5))
+    env.reset(seed=0)
+    assert _inspection_years(env) == [1, 5, 10]
+    # a range (inclusive): each bridge draws its own interval at reset
+    params = InfraParameters(network=[[2, 2, 3, 2, 4, 3]] * 40, inspection_interval=(2, 4))
+    env = InfraPlannerEnv(infra_lvl=3, params=params)
+    drawn = set()
+    for seed in range(3):
+        env.reset(seed=seed)
+        drawn |= set(env.inspections.inspection_frq.tolist())
+    assert drawn == {2, 3, 4}
+
+
+def test_inspector_pool_parameters():
+    env = InfraPlannerEnv(params=InfraParameters(n_inspectors=10, inspector_error_std=(0.5, 0.5)))
+    env.reset(seed=0)
+    assert env.inspections.inspector_std.shape == (10, 2)
+    np.testing.assert_allclose(env.inspections.inspector_std[:, 1], 0.5)
+
+
+@pytest.mark.parametrize("kwargs", [dict(inspection_interval=0), dict(inspection_interval=2.5),
+                                    dict(inspection_interval=(4, 2)), dict(inspection_interval=(1, 2, 3)),
+                                    dict(n_inspectors=2), dict(inspector_error_std=(0, 1)),
+                                    dict(inspector_error_std=(3, 1))])
+def test_invalid_inspection_parameters(kwargs):
+    with pytest.raises(ValueError):
+        InfraParameters(**kwargs)
 
 
 def test_category_aggregation_matches_elements():

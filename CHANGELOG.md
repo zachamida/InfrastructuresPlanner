@@ -2,6 +2,15 @@
 
 All notable changes to InfraPlanner are documented here. The project follows [semantic versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-13
+
+### Added
+- **Configurable inspections.** `InfraParameters.inspection_interval` sets the years between two inspection
+  campaigns of a bridge: an integer, or an inclusive range `(low, high)` from which each bridge draws its own
+  interval at reset. `n_inspectors` and `inspector_error_std` set the pool of synthetic inspectors and the range
+  of their error standard deviations. The defaults (3 years, 223 inspectors, `(1, 6)`) reproduce 2.0.0 exactly,
+  so the environment IDs stay `-v2`.
+
 ## [2.0.0] - 2026-11-29
 
 Version 2 is a breaking release: it moves to the Gymnasium API, fixes bugs in the simulation, the intervention

@@ -1,7 +1,9 @@
 """Inspection module: noisy visual inspections of the true element conditions.
 
-Each bridge is inspected every ``inspection_frq`` years (and in year 1). An inspection campaign is carried
-out by one inspector drawn from a pool of inspectors with different error standard deviations.
+Each bridge is inspected every ``inspection_frq`` years (and in year 1), an interval it draws at reset from
+``frequency_range`` (upper bound excluded; set from ``InfraParameters.inspection_interval``). An inspection
+campaign is carried out by one inspector drawn from a pool of inspectors with different error standard deviations
+(``InfraParameters.n_inspectors`` and ``inspector_error_std``).
 """
 import numpy as np
 

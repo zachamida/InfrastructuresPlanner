@@ -19,7 +19,8 @@ Paper presentation: [YouTube](https://youtu.be/4jnUAYb9kkI).
 
 | Version | API | Notes |
 |---------|-----|-------|
-| **2.0.0** (latest release) | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fixes to the simulation, the intervention model, the state estimator and the sharing of goals; network level; bridge health visualization and layered heatmap, including bridges with hundreds of elements; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
+| **2.0.1** (latest release) | Gymnasium | Configurable inspections (`InfraParameters.inspection_interval`, `n_inspectors`, `inspector_error_std`); same dynamics and environment IDs (`InfraPlanner-*-v2`) as 2.0.0. Git tag `v2.0.1`. |
+| **2.0.0** | Gymnasium (`reset -> (obs, info)`, `step -> (obs, reward, terminated, truncated, info)`) | Fixes to the simulation, the intervention model, the state estimator and the sharing of goals; network level; bridge health visualization and layered heatmap, including bridges with hundreds of elements; environment IDs `InfraPlanner-*-v2`. Results are not comparable with v1. Git tag `v2.0.0`. |
 | **1.0.0** | gym 0.23 | Original environment used in the paper. Git tag `v1.0.0`. |
 
 The `release` branch holds the latest release and `dev` the ongoing development.
@@ -40,7 +41,7 @@ pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v1.0.0"
 Install the latest release:
 
 ```bash
-pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.0"
+pip install "git+https://github.com/zachamida/InfrastructuresPlanner.git@v2.0.1"
 ```
 
 Or clone the repo and install the package in editable mode:
@@ -129,6 +130,18 @@ params = InfraParameters(network=[[2, 2, 3, 2, 4, 3],
                                   [2, 2, 2, 2, 2, 2],
                                   [1, 1, 1, 1, 1, 1]])
 env = InfraPlannerEnv(infra_lvl=3, params=params)
+```
+
+### Inspections
+
+Every bridge is inspected in the first year and then every 3 years, each campaign by one inspector drawn from
+a pool of 223 synthetic inspectors whose error standard deviations are spread over [1, 6] (on the transformed
+condition scale). All three are parameters:
+
+```python
+params = InfraParameters(inspection_interval=5)                      # every 5 years
+params = InfraParameters(inspection_interval=(2, 6))                 # each bridge draws 2 to 6 years at reset
+params = InfraParameters(n_inspectors=50, inspector_error_std=(1, 3))  # fewer, more precise inspectors
 ```
 
 ### Visualizing the health of the bridges
